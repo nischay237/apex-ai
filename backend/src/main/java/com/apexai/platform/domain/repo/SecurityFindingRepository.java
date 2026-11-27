@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface SecurityFindingRepository extends JpaRepository<SecurityFindingEntity, UUID> {
     List<SecurityFindingEntity> findByExecutionIdOrderByCreatedAtDesc(UUID executionId);
     List<SecurityFindingEntity> findByExecutionIdInOrderByCreatedAtDesc(Collection<UUID> executionIds);
+    List<SecurityFindingEntity> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
+    long countByExecutionIdAndSeverityIn(UUID executionId, List<String> severities);
 }

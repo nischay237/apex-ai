@@ -5,7 +5,6 @@ import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
-import com.apexai.platform.domain.entity.WorkflowExecutionEntity;
 import com.apexai.platform.domain.repo.EvaluationResultRepository;
 import com.apexai.platform.domain.repo.SecurityFindingRepository;
 import com.apexai.platform.domain.repo.TestExecutionRepository;
@@ -19,9 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -58,16 +55,14 @@ public class VerificationController {
         @RequestParam(defaultValue = "50") int size,
         Authentication auth
     ) {
-        Set<UUID> orgExecIds = orgExecutionIds(auth);
+        CurrentUser user = jwtService.extractCurrentUser(auth);
         List<TestExecutionDto> items;
         if (executionId != null) {
-            if (!orgExecIds.contains(executionId)) {
-                throw new ApiExceptions.NotFoundException("Execution not found");
-            }
+            verifyExecutionOwnership(executionId, user.organizationId());
             items = testRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
                 .stream().map(mapper::toDto).toList();
         } else {
-            items = testRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+            items = testRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
                 .stream().map(mapper::toDto).toList();
         }
         return ApiResponse.ok(PageResponse.ofList(items, page, size));
@@ -81,16 +76,14 @@ public class VerificationController {
         @RequestParam(defaultValue = "50") int size,
         Authentication auth
     ) {
-        Set<UUID> orgExecIds = orgExecutionIds(auth);
+        CurrentUser user = jwtService.extractCurrentUser(auth);
         List<SecurityFindingDto> items;
         if (executionId != null) {
-            if (!orgExecIds.contains(executionId)) {
-                throw new ApiExceptions.NotFoundException("Execution not found");
-            }
+            verifyExecutionOwnership(executionId, user.organizationId());
             items = securityRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
                 .stream().map(mapper::toDto).toList();
         } else {
-            items = securityRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+            items = securityRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
                 .stream().map(mapper::toDto).toList();
         }
         return ApiResponse.ok(PageResponse.ofList(items, page, size));
@@ -104,24 +97,21 @@ public class VerificationController {
         @RequestParam(defaultValue = "50") int size,
         Authentication auth
     ) {
-        Set<UUID> orgExecIds = orgExecutionIds(auth);
+        CurrentUser user = jwtService.extractCurrentUser(auth);
         List<EvaluationResultDto> items;
         if (executionId != null) {
-            if (!orgExecIds.contains(executionId)) {
-                throw new ApiExceptions.NotFoundException("Execution not found");
-            }
+            verifyExecutionOwnership(executionId, user.organizationId());
             items = evaluationRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
                 .stream().map(mapper::toDto).toList();
         } else {
-            items = evaluationRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+            items = evaluationRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
                 .stream().map(mapper::toDto).toList();
         }
         return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
-    private Set<UUID> orgExecutionIds(Authentication auth) {
-        CurrentUser user = jwtService.extractCurrentUser(auth);
-        return executionRepository.findTop100ByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
-            .stream().map(WorkflowExecutionEntity::getId).collect(Collectors.toSet());
+    private void verifyExecutionOwnership(UUID executionId, UUID organizationId) {
+        executionRepository.findByIdAndOrganizationId(executionId, organizationId)
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Execution not found"));
     }
 }

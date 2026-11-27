@@ -81,13 +81,11 @@ public class AnalyticsAuditController {
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         long totalTokens = tokens.stream().mapToLong(TokenUsageEntity::getTotalTokens).sum();
 
-        List<EvaluationResultEntity> orgEvals = execIds.isEmpty()
-            ? List.of()
-            : evaluationRepository.findByExecutionIdInOrderByCreatedAtDesc(execIds);
+        List<EvaluationResultEntity> orgEvals = evaluationRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId);
         double avgEvalScore = orgEvals.isEmpty() ? 0.0
             : orgEvals.stream().mapToDouble(EvaluationResultEntity::getScore).average().orElse(0.0);
 
-        long blockingSecurityCount = execIds.isEmpty() ? 0L : securityRepository.findByExecutionIdInOrderByCreatedAtDesc(execIds)
+        long blockingSecurityCount = securityRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId)
             .stream()
             .filter(f -> "CRITICAL".equalsIgnoreCase(f.getSeverity()) || "BLOCKING".equalsIgnoreCase(f.getStatus()))
             .count();

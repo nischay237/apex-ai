@@ -20,6 +20,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -71,6 +72,13 @@ public class AuthController {
 
     public record OrgSettingsUpdate(String name, BigDecimal monthlyBudgetUsd, String settingsJson) {}
 
+    public record AddMemberRequest(
+        @NotBlank @Email String email,
+        @NotBlank @Size(min = 8, max = 128) String password,
+        @NotBlank @Size(min = 2, max = 120) String fullName,
+        @NotBlank String role
+    ) {}
+
     public record MeResponse(CurrentUser user, OrganizationDto organization) {}
 
     @PostMapping("/register")
@@ -120,7 +128,22 @@ public class AuthController {
         return ApiResponse.ok(result);
     }
 
+    @PostMapping("/organization/members")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ApiResponse<MemberDto> addMember(@Valid @RequestBody AddMemberRequest req, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        OrgRole role;
+        try {
+            role = OrgRole.valueOf(req.role().trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new ApiExceptions.BadRequestException("Unsupported organization role: " + req.role());
+        }
+        return ApiResponse.ok(authService.addOrganizationMember(user, req.email(), req.password(), req.fullName(), role));
+    }
+
     @PatchMapping("/organization/settings")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
     @Transactional
     public ApiResponse<OrganizationDto> updateOrgSettings(@RequestBody OrgSettingsUpdate req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);

@@ -242,6 +242,7 @@ public class PlatformWorkflowService {
             }
             case "TEST_EXECUTION" -> {
                 TestExecutionEntity te = new TestExecutionEntity();
+                te.setOrganizationId(exec.getOrganizationId());
                 te.setExecutionId(executionId);
                 te.setRepositoryId(exec.getRepositoryId());
                 te.setCommitSha(asString(event.get("commit_sha")));
@@ -262,6 +263,7 @@ public class PlatformWorkflowService {
             }
             case "SECURITY_FINDING" -> {
                 SecurityFindingEntity sf = new SecurityFindingEntity();
+                sf.setOrganizationId(exec.getOrganizationId());
                 sf.setExecutionId(executionId);
                 sf.setRepositoryId(exec.getRepositoryId());
                 sf.setScanner(String.valueOf(event.getOrDefault("scanner", "POLICY_ENGINE")));
@@ -278,6 +280,7 @@ public class PlatformWorkflowService {
             }
             case "EVALUATION_RESULT" -> {
                 EvaluationResultEntity er = new EvaluationResultEntity();
+                er.setOrganizationId(exec.getOrganizationId());
                 er.setExecutionId(executionId);
                 er.setDatasetName(String.valueOf(event.getOrDefault("dataset_name", "apex-swe-v1")));
                 er.setEvaluatorType(String.valueOf(event.getOrDefault("evaluator_type", "DETERMINISTIC")));

@@ -42,6 +42,7 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
         try {
             filterChain.doFilter(request, response);
         } finally {
+            TenantContext.clear();
             MDC.remove("apexTraceId");
             MDC.remove("traceId");
             MDC.remove("orgId");

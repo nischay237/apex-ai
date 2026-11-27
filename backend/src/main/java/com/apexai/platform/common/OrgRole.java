@@ -4,6 +4,7 @@ public enum OrgRole {
     OWNER(5),
     ADMIN(4),
     REVIEWER(3),
+    DEVELOPER(2),
     ENGINEER(2),
     VIEWER(1);
 

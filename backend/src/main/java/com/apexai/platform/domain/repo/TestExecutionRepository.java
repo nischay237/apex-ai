@@ -9,4 +9,5 @@ import java.util.UUID;
 public interface TestExecutionRepository extends JpaRepository<TestExecutionEntity, UUID> {
     List<TestExecutionEntity> findByExecutionIdOrderByCreatedAtDesc(UUID executionId);
     List<TestExecutionEntity> findByExecutionIdInOrderByCreatedAtDesc(Collection<UUID> executionIds);
+    List<TestExecutionEntity> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
 }

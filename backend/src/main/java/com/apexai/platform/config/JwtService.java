@@ -67,14 +67,14 @@ public class JwtService {
             throw new ApiExceptions.UnauthorizedException("Missing or invalid JWT authentication");
         }
         String orgId = jwt.getClaimAsString("orgId");
-        if (orgId != null) {
-            MDC.put("orgId", orgId);
-        }
+        UUID orgUuid = UUID.fromString(orgId);
+        MDC.put("orgId", orgId);
+        TenantContext.setOrganizationId(orgUuid);
         return new CurrentUser(
             UUID.fromString(jwt.getSubject()),
             jwt.getClaimAsString("email"),
             jwt.getClaimAsString("fullName"),
-            UUID.fromString(orgId),
+            orgUuid,
             OrgRole.valueOf(jwt.getClaimAsString("role"))
         );
     }

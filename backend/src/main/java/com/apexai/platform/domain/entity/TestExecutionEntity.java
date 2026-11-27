@@ -11,6 +11,9 @@ public class TestExecutionEntity {
     @Id
     private UUID id = UUID.randomUUID();
 
+    @Column(name = "organization_id")
+    private UUID organizationId;
+
     @Column(name = "execution_id", nullable = false)
     private UUID executionId;
 
@@ -67,6 +70,8 @@ public class TestExecutionEntity {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
     public UUID getExecutionId() { return executionId; }
     public void setExecutionId(UUID executionId) { this.executionId = executionId; }
     public UUID getTaskId() { return taskId; }
