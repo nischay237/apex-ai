@@ -18,11 +18,25 @@ interface WorkflowCanvasProps {
   readOnly?: boolean;
 }
 
+interface RawGraphNode {
+  id: string;
+  type?: string;
+  position?: { x: number; y: number };
+  data?: { label?: string; stage?: string; agent?: string };
+}
+
+interface RawGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+}
+
 export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: WorkflowCanvasProps) {
   const parsed = React.useMemo(() => {
     try {
-      const obj = JSON.parse(graphJson);
-      const nodes: Node[] = (obj.nodes || []).map((n: any) => ({
+      const obj = JSON.parse(graphJson) as { nodes?: RawGraphNode[]; edges?: RawGraphEdge[] };
+      const nodes: Node[] = (obj.nodes || []).map((n: RawGraphNode) => ({
         id: n.id,
         position: n.position || { x: 0, y: 0 },
         data: {
@@ -41,7 +55,7 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
           width: 210,
         },
       }));
-      const edges: Edge[] = (obj.edges || []).map((e: any) => ({
+      const edges: Edge[] = (obj.edges || []).map((e: RawGraphEdge) => ({
         id: e.id,
         source: e.source,
         target: e.target,

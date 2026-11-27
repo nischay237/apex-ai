@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
   Bot,
   CheckSquare,
+  ClipboardCheck,
   Cpu,
   FileCode2,
   FileSearch,
@@ -15,6 +16,8 @@ import {
   Menu,
   Rocket,
   ScrollText,
+  Search,
+  Server,
   Settings,
   ShieldAlert,
   Siren,
@@ -25,28 +28,31 @@ import { useAuthStore } from '@/stores/authStore';
 import { api } from '@/api/client';
 import type { OverviewMetrics } from '@/types/apex';
 import { AuthScreen } from '@/pages/AuthScreen';
-import {
-  AgentManagementSection,
-  ExecutionMonitorSection,
-  OverviewSection,
-  RepositoryManagementSection,
-  WorkflowBuilderSection,
-} from '@/pages/sections/CoreSections';
-import {
-  CodeReviewSection,
-  DeploymentCenterSection,
-  IncidentManagementSection,
-  SecurityCenterSection,
-  TestResultsSection,
-} from '@/pages/sections/VerificationSections';
-import {
-  ApprovalCenterSection,
-  AuditLogsSection,
-  CostAnalyticsSection,
-  EvaluationCenterSection,
-  SettingsSection,
-  TraceExplorerSection,
-} from '@/pages/sections/GovernanceSections';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+
+// Route-level React.lazy code splitting across section bundles
+const OverviewSection = lazy(() => import('@/pages/sections/CoreSections').then((m) => ({ default: m.OverviewSection })));
+const AgentManagementSection = lazy(() => import('@/pages/sections/CoreSections').then((m) => ({ default: m.AgentManagementSection })));
+const RepositoryManagementSection = lazy(() => import('@/pages/sections/CoreSections').then((m) => ({ default: m.RepositoryManagementSection })));
+const WorkflowBuilderSection = lazy(() => import('@/pages/sections/CoreSections').then((m) => ({ default: m.WorkflowBuilderSection })));
+const ExecutionMonitorSection = lazy(() => import('@/pages/sections/CoreSections').then((m) => ({ default: m.ExecutionMonitorSection })));
+
+const CodeReviewSection = lazy(() => import('@/pages/sections/VerificationSections').then((m) => ({ default: m.CodeReviewSection })));
+const TestResultsSection = lazy(() => import('@/pages/sections/VerificationSections').then((m) => ({ default: m.TestResultsSection })));
+const SecurityCenterSection = lazy(() => import('@/pages/sections/VerificationSections').then((m) => ({ default: m.SecurityCenterSection })));
+const DeploymentCenterSection = lazy(() => import('@/pages/sections/VerificationSections').then((m) => ({ default: m.DeploymentCenterSection })));
+const IncidentManagementSection = lazy(() => import('@/pages/sections/VerificationSections').then((m) => ({ default: m.IncidentManagementSection })));
+
+const ApprovalCenterSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.ApprovalCenterSection })));
+const EvaluationCenterSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.EvaluationCenterSection })));
+const TraceExplorerSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.TraceExplorerSection })));
+const CostAnalyticsSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.CostAnalyticsSection })));
+const AuditLogsSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.AuditLogsSection })));
+const SettingsSection = lazy(() => import('@/pages/sections/GovernanceSections').then((m) => ({ default: m.SettingsSection })));
+
+const EvidenceCenterSection = lazy(() => import('@/pages/sections/EnterpriseSections').then((m) => ({ default: m.EvidenceCenterSection })));
+const RagExplorerSection = lazy(() => import('@/pages/sections/EnterpriseSections').then((m) => ({ default: m.RagExplorerSection })));
+const SystemHealthSection = lazy(() => import('@/pages/sections/EnterpriseSections').then((m) => ({ default: m.SystemHealthSection })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -58,20 +64,37 @@ const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'Platform' },
   { id: 'agents', label: 'Agent Management', icon: Bot, group: 'Platform' },
   { id: 'repositories', label: 'Repository Management', icon: GitBranch, group: 'Platform' },
+  { id: 'rag', label: 'RAG Explorer', icon: Search, group: 'Platform' },
   { id: 'workflows', label: 'Workflow Builder', icon: Workflow, group: 'Engineering' },
   { id: 'executions', label: 'Execution Monitor', icon: Activity, group: 'Engineering' },
   { id: 'code-review', label: 'Code Review', icon: FileCode2, group: 'Engineering' },
   { id: 'tests', label: 'Test Results', icon: FlaskConical, group: 'Verification' },
   { id: 'security', label: 'Security Center', icon: ShieldAlert, group: 'Verification' },
   { id: 'evaluations', label: 'Evaluation Center', icon: CheckSquare, group: 'Verification' },
+  { id: 'evidence', label: 'Evidence Center', icon: ClipboardCheck, group: 'Verification' },
   { id: 'approvals', label: 'Approval Center', icon: ShieldAlert, group: 'Governance' },
   { id: 'deployments', label: 'Deployment Center', icon: Rocket, group: 'Operations' },
   { id: 'incidents', label: 'Incident Management', icon: Siren, group: 'Operations' },
+  { id: 'health', label: 'System Health', icon: Server, group: 'Operations' },
   { id: 'traces', label: 'Trace Explorer', icon: FileSearch, group: 'Observability' },
   { id: 'costs', label: 'Cost Analytics', icon: BarChart3, group: 'Observability' },
   { id: 'audit', label: 'Audit Logs', icon: ScrollText, group: 'Governance' },
   { id: 'settings', label: 'Settings', icon: Settings, group: 'Governance' },
 ];
+
+function ModuleSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse">
+      <div className="h-8 w-64 rounded-lg bg-slate-900" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
+        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
+        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
+      </div>
+      <div className="h-64 rounded-xl bg-slate-900 border border-slate-800" />
+    </div>
+  );
+}
 
 function DashboardShell() {
   const { user, organizationName, clearAuth } = useAuthStore();
@@ -91,15 +114,18 @@ function DashboardShell() {
       case 'overview': return <OverviewSection onNavigate={setActiveTab} />;
       case 'agents': return <AgentManagementSection />;
       case 'repositories': return <RepositoryManagementSection />;
+      case 'rag': return <RagExplorerSection />;
       case 'workflows': return <WorkflowBuilderSection />;
       case 'executions': return <ExecutionMonitorSection />;
       case 'code-review': return <CodeReviewSection />;
       case 'tests': return <TestResultsSection />;
       case 'security': return <SecurityCenterSection />;
+      case 'evaluations': return <EvaluationCenterSection />;
+      case 'evidence': return <EvidenceCenterSection />;
       case 'deployments': return <DeploymentCenterSection />;
       case 'incidents': return <IncidentManagementSection />;
+      case 'health': return <SystemHealthSection />;
       case 'traces': return <TraceExplorerSection />;
-      case 'evaluations': return <EvaluationCenterSection />;
       case 'costs': return <CostAnalyticsSection />;
       case 'approvals': return <ApprovalCenterSection />;
       case 'audit': return <AuditLogsSection />;
@@ -110,7 +136,6 @@ function DashboardShell() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex">
-      {/* Sidebar */}
       <aside
         className={`${
           mobileOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden md:flex'
@@ -128,7 +153,7 @@ function DashboardShell() {
               </div>
             </div>
           </div>
-          <button onClick={() => setMobileOpen(false)} className="md:hidden text-slate-400">
+          <button type="button" onClick={() => setMobileOpen(false)} className="md:hidden text-slate-400">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -139,6 +164,7 @@ function DashboardShell() {
             const active = activeTab === item.id;
             return (
               <button
+                type="button"
                 key={item.id}
                 onClick={() => {
                   setActiveTab(item.id);
@@ -170,6 +196,7 @@ function DashboardShell() {
             <div className="text-[10px] font-mono text-slate-400">{user?.role}</div>
           </div>
           <button
+            type="button"
             onClick={clearAuth}
             title="Sign out"
             className="p-2 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-slate-900 cursor-pointer"
@@ -179,11 +206,10 @@ function DashboardShell() {
         </div>
       </aside>
 
-      {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-14 border-b border-slate-800/90 px-4 sm:px-6 flex items-center justify-between bg-slate-950/80 backdrop-blur-sm sticky top-0 z-20">
           <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="md:hidden text-slate-300">
+            <button type="button" onClick={() => setMobileOpen(true)} className="md:hidden text-slate-300">
               <Menu className="w-5 h-5" />
             </button>
             <span className="text-xs font-mono text-slate-400">
@@ -191,7 +217,7 @@ function DashboardShell() {
             </span>
           </div>
           <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
-            <span className="hidden sm:inline">16-Module Enterprise Console</span>
+            <span className="hidden sm:inline">19-Module Enterprise Console</span>
             <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
               CONTROLLED AUTONOMY
             </span>
@@ -199,7 +225,9 @@ function DashboardShell() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {renderSection()}
+          <ErrorBoundary key={activeTab}>
+            <Suspense fallback={<ModuleSkeleton />}>{renderSection()}</Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

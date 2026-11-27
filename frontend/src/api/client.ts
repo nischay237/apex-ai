@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/stores/authStore';
+import type { ExecutionStreamEvent } from '@/types/apex';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
@@ -48,7 +49,7 @@ async function rawRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error(`${msg}${trace}`);
   }
 
-  // Unwrap standard Phase 1 ApiResponse<T> envelope cleanly
+  // Unwrap standard ApiResponse<T> envelope cleanly
   if (json && typeof json === 'object' && 'success' in json && 'data' in json) {
     const data = json.data;
     if (data && typeof data === 'object' && Array.isArray(data.items) && 'totalElements' in data) {
@@ -57,6 +58,97 @@ async function rawRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     return data as T;
   }
   return json as T;
+}
+
+/**
+ * Real authenticated Server-Sent Events (SSE) consumer for `/api/v1/executions/{id}/stream`
+ * using Fetch ReadableStream (supports Authorization Bearer header) with automatic reconnect.
+ */
+export function subscribeExecutionStream(
+  executionId: string,
+  onEvent: (evt: ExecutionStreamEvent) => void,
+  onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting' | 'closed') => void
+): () => void {
+  const controller = new AbortController();
+  let stopped = false;
+  let attempt = 0;
+
+  const connect = async () => {
+    if (stopped) return;
+    onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
+    const { accessToken } = useAuthStore.getState();
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/executions/${executionId}/stream`, {
+        headers: {
+          Accept: 'text/event-stream',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`SSE HTTP ${res.status}`);
+      }
+      attempt = 0;
+      onStatusChange?.('connected');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentEvent = 'message';
+
+      while (!stopped) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.startsWith('event:')) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            try {
+              onEvent({ event: currentEvent, data: JSON.parse(raw) as Record<string, unknown> });
+            } catch {
+              onEvent({ event: currentEvent, data: { raw } });
+            }
+          }
+        }
+      }
+    } catch {
+      if (!stopped) {
+        attempt += 1;
+        const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt, 4));
+        setTimeout(() => {
+          void connect();
+        }, delayMs);
+      }
+    }
+  };
+
+  void connect();
+  return () => {
+    stopped = true;
+    controller.abort();
+    onStatusChange?.('closed');
+  };
+}
+
+export async function downloadAuthenticatedJson(path: string, filename: string): Promise<void> {
+  const { accessToken } = useAuthStore.getState();
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Export failed with HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export const api = {

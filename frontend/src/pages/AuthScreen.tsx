@@ -27,8 +27,8 @@ export function AuthScreen() {
           : { email, password };
       const data = await api.post<AuthResponse>(endpoint, body);
       setAuth(data);
-    } catch (err: any) {
-      setError(err?.message || 'Authentication failed');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
       setLoading(false);
     }

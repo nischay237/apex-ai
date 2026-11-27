@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, Plus, RefreshCw, Search, Save, Ban } from 'lucide-react';
-import { api } from '@/api/client';
+import { api, subscribeExecutionStream } from '@/api/client';
 import type {
   AgentSummary,
   OverviewMetrics,
@@ -339,10 +339,10 @@ export function RepositoryManagementSection() {
                   onClick={async () => {
                     const q = ragQuery || 'authentication security controller';
                     try {
-                      const res = await api.post<any>(`/api/v1/repositories/${r.id}/search`, { query: q, topK: 5 });
-                      setRagResult(JSON.stringify(res, null, 2));
-                    } catch (e: any) {
-                      setRagResult(`Search error: ${e.message}`);
+                      const res = await api.post<unknown>(`/api/v1/repositories/${r.id}/search`, { query: q, topK: 5 });
+                      setRagResult(typeof res === 'string' ? res : JSON.stringify(res, null, 2));
+                    } catch (e: unknown) {
+                      setRagResult(`Search error: ${e instanceof Error ? e.message : String(e)}`);
                     }
                   }}
                 >
@@ -428,6 +428,24 @@ export function WorkflowBuilderSection() {
   );
 }
 
+interface ExecutionTaskItem {
+  id: string;
+  title: string;
+  latencyMs?: number;
+}
+
+interface ExecutionToolCallItem {
+  id: string;
+  toolName: string;
+  status: string;
+}
+
+interface ExecutionDetailPayload {
+  execution: WorkflowExecution;
+  tasks?: ExecutionTaskItem[];
+  toolCalls?: ExecutionToolCallItem[];
+}
+
 /* 5. EXECUTION MONITOR */
 export function ExecutionMonitorSection() {
   const qc = useQueryClient();
@@ -436,17 +454,38 @@ export function ExecutionMonitorSection() {
   const executions = useQuery({
     queryKey: ['executions'],
     queryFn: () => api.get<WorkflowExecution[]>('/api/v1/executions'),
-    refetchInterval: 4000,
+    refetchInterval: 8000,
   });
 
   const [userRequest, setUserRequest] = useState(FLAGSHIP_PROMPT);
   const [selectedExecId, setSelectedExecId] = useState<string>('');
+  const [sseStatus, setSseStatus] = useState<'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed'>('idle');
+
+  const activeExec: WorkflowExecution | undefined =
+    executions.data?.find((e) => e.id === selectedExecId) || executions.data?.[0];
+  const streamTargetId = activeExec?.id || '';
+
+  useEffect(() => {
+    if (!streamTargetId) {
+      setSseStatus('idle');
+      return;
+    }
+    const unsubscribe = subscribeExecutionStream(
+      streamTargetId,
+      () => {
+        void qc.invalidateQueries({ queryKey: ['executions'] });
+        void qc.invalidateQueries({ queryKey: ['execution-detail', streamTargetId] });
+      },
+      (status) => setSseStatus(status)
+    );
+    return unsubscribe;
+  }, [streamTargetId, qc]);
 
   const detail = useQuery({
-    queryKey: ['execution-detail', selectedExecId],
-    queryFn: () => api.get<any>(`/api/v1/executions/${selectedExecId}`),
-    enabled: Boolean(selectedExecId),
-    refetchInterval: 4000,
+    queryKey: ['execution-detail', streamTargetId],
+    queryFn: () => api.get<ExecutionDetailPayload>(`/api/v1/executions/${streamTargetId}`),
+    enabled: Boolean(streamTargetId),
+    refetchInterval: 8000,
   });
 
   const launch = useMutation({
@@ -471,9 +510,6 @@ export function ExecutionMonitorSection() {
     mutationFn: (id: string) => api.post(`/api/v1/executions/${id}/cancel`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['executions'] }),
   });
-
-  const activeExec: WorkflowExecution | undefined =
-    executions.data?.find((e) => e.id === selectedExecId) || executions.data?.[0];
 
   return (
     <div className="space-y-6">
@@ -538,6 +574,13 @@ export function ExecutionMonitorSection() {
                     <div className="flex items-center gap-2">
                       <StatusBadge status={activeExec.status} />
                       <span className="text-xs font-mono text-slate-400">trace: {activeExec.traceId}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                        sseStatus === 'connected'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                      }`}>
+                        SSE: {sseStatus.toUpperCase()}
+                      </span>
                     </div>
                     <h3 className="text-sm font-semibold text-slate-100 mt-1.5">{activeExec.userRequest}</h3>
                   </div>
@@ -581,7 +624,7 @@ export function ExecutionMonitorSection() {
                         Tasks ({detail.data.tasks?.length || 0})
                       </div>
                       <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                        {(detail.data.tasks || []).map((t: any) => (
+                        {(detail.data.tasks || []).map((t: ExecutionTaskItem) => (
                           <div key={t.id} className="p-2 rounded bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
                             <span className="truncate text-slate-200">{t.title}</span>
                             <span className="font-mono text-[10px] text-slate-400">{t.latencyMs ?? 0}ms</span>
@@ -594,7 +637,7 @@ export function ExecutionMonitorSection() {
                         MCP Tool Calls ({detail.data.toolCalls?.length || 0})
                       </div>
                       <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                        {(detail.data.toolCalls || []).map((tc: any) => (
+                        {(detail.data.toolCalls || []).map((tc: ExecutionToolCallItem) => (
                           <div key={tc.id} className="p-2 rounded bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
                             <span className="font-mono text-cyan-300">{tc.toolName}</span>
                             <StatusBadge status={tc.status} />
