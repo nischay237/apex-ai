@@ -32,20 +32,28 @@ class DurableSqliteCheckpointer(MemorySaver):
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS langgraph_snapshot (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    payload BLOB NOT NULL,
-                    updated_at REAL NOT NULL
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS langgraph_snapshot (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        payload BLOB NOT NULL,
+                        updated_at REAL NOT NULL
+                    )
+                    """
                 )
-                """
-            )
+        finally:
+            conn.close()
 
     def _load_state(self) -> None:
-        with self._lock, self._connect() as conn:
-            row = conn.execute("SELECT payload FROM langgraph_snapshot WHERE id = 1").fetchone()
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT payload FROM langgraph_snapshot WHERE id = 1").fetchone()
+            finally:
+                conn.close()
             if not row:
                 return
             data = pickle.loads(row[0])
@@ -71,14 +79,18 @@ class DurableSqliteCheckpointer(MemorySaver):
                 {"storage": plain_storage, "writes": plain_writes, "blobs": dict(self.blobs)},
                 protocol=pickle.HIGHEST_PROTOCOL,
             )
-            with self._connect() as conn:
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO langgraph_snapshot(id, payload, updated_at)
-                    VALUES (1, ?, ?)
-                    """,
-                    (payload, time.time()),
-                )
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO langgraph_snapshot(id, payload, updated_at)
+                        VALUES (1, ?, ?)
+                        """,
+                        (payload, time.time()),
+                    )
+            finally:
+                conn.close()
 
     def put(self, config, checkpoint, metadata, new_versions):
         res = super().put(config, checkpoint, metadata, new_versions)
