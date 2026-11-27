@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <appender name="STRUCTURED_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>{"timestamp":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}","level":"%level","service":"apex-control-plane","thread":"%thread","correlationId":"%X{apexTraceId:-none}","traceId":"%X{traceId:-none}","orgId":"%X{orgId:-none}","logger":"%logger{36}","message":"%replace(%msg){'\"','\\\''}"}%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="STRUCTURED_CONSOLE"/>
+    </root>
+</configuration>

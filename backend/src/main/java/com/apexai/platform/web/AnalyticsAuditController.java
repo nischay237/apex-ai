@@ -1,13 +1,19 @@
 package com.apexai.platform.web;
 
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.ExecutionStatus;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
 import com.apexai.platform.domain.entity.*;
 import com.apexai.platform.domain.repo.*;
+import com.apexai.platform.dto.PlatformDtos.AuditEventDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
@@ -29,6 +35,7 @@ public class AnalyticsAuditController {
     private final SecurityFindingRepository securityRepository;
     private final AuditEventRepository auditRepository;
     private final JwtService jwtService;
+    private final PlatformDtoMapper mapper;
 
     public AnalyticsAuditController(
         WorkflowExecutionRepository executionRepository,
@@ -41,7 +48,8 @@ public class AnalyticsAuditController {
         EvaluationResultRepository evaluationRepository,
         SecurityFindingRepository securityRepository,
         AuditEventRepository auditRepository,
-        JwtService jwtService
+        JwtService jwtService,
+        PlatformDtoMapper mapper
     ) {
         this.executionRepository = executionRepository;
         this.approvalRepository = approvalRepository;
@@ -54,10 +62,12 @@ public class AnalyticsAuditController {
         this.securityRepository = securityRepository;
         this.auditRepository = auditRepository;
         this.jwtService = jwtService;
+        this.mapper = mapper;
     }
 
     @GetMapping("/analytics/overview")
-    public Map<String, Object> overview(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<Map<String, Object>> overview(Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         UUID orgId = user.organizationId();
 
@@ -71,14 +81,14 @@ public class AnalyticsAuditController {
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         long totalTokens = tokens.stream().mapToLong(TokenUsageEntity::getTotalTokens).sum();
 
-        List<EvaluationResultEntity> orgEvals = evaluationRepository.findTop200ByOrderByCreatedAtDesc().stream()
-            .filter(e -> execIds.contains(e.getExecutionId()))
-            .toList();
+        List<EvaluationResultEntity> orgEvals = execIds.isEmpty()
+            ? List.of()
+            : evaluationRepository.findByExecutionIdInOrderByCreatedAtDesc(execIds);
         double avgEvalScore = orgEvals.isEmpty() ? 0.0
             : orgEvals.stream().mapToDouble(EvaluationResultEntity::getScore).average().orElse(0.0);
 
-        long blockingSecurityCount = securityRepository.findTop200ByOrderByCreatedAtDesc().stream()
-            .filter(f -> execIds.contains(f.getExecutionId()))
+        long blockingSecurityCount = execIds.isEmpty() ? 0L : securityRepository.findByExecutionIdInOrderByCreatedAtDesc(execIds)
+            .stream()
             .filter(f -> "CRITICAL".equalsIgnoreCase(f.getSeverity()) || "BLOCKING".equalsIgnoreCase(f.getStatus()))
             .count();
 
@@ -95,11 +105,12 @@ public class AnalyticsAuditController {
         resp.put("totalSpentUsd", totalCost);
         resp.put("averageEvaluationScore", avgEvalScore);
         resp.put("blockingSecurityFindings", blockingSecurityCount);
-        return resp;
+        return ApiResponse.ok(resp);
     }
 
     @GetMapping("/analytics/costs")
-    public Map<String, Object> costs(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<Map<String, Object>> costs(Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         UUID orgId = user.organizationId();
 
@@ -120,36 +131,50 @@ public class AnalyticsAuditController {
         resp.put("totalSpentUsd", totalSpend);
         resp.put("tokensByAgent", tokensByAgent);
         resp.put("tokensByModel", tokensByModel);
-        resp.put("recentTokenUsage", tokens.stream().limit(50).toList());
-        resp.put("recentCostRecords", costs.stream().limit(50).toList());
-        return resp;
+        resp.put("recentTokenUsage", tokens.stream().limit(50).map(mapper::toDto).toList());
+        resp.put("recentCostRecords", costs.stream().limit(50).map(mapper::toDto).toList());
+        return ApiResponse.ok(resp);
     }
 
     @GetMapping("/analytics/traces")
-    public List<Map<String, Object>> traces(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<Map<String, Object>>> traces(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        List<WorkflowExecutionEntity> executions =
-            executionRepository.findTop100ByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
-        return executions.stream().map(exec -> {
-            Map<String, Object> trace = new LinkedHashMap<>();
-            trace.put("executionId", exec.getId());
-            trace.put("traceId", exec.getTraceId());
-            trace.put("threadId", exec.getLanggraphThreadId());
-            trace.put("userRequest", exec.getUserRequest());
-            trace.put("currentStage", exec.getCurrentStage());
-            trace.put("status", exec.getStatus());
-            trace.put("tokensUsed", exec.getTokensUsed());
-            trace.put("spentUsd", exec.getSpentUsd());
-            trace.put("retryCount", exec.getRetryCount());
-            trace.put("startedAt", exec.getStartedAt());
-            trace.put("completedAt", exec.getCompletedAt());
-            return trace;
-        }).toList();
+        List<Map<String, Object>> traces = executionRepository
+            .findTop100ByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
+            .stream().map(exec -> {
+                Map<String, Object> trace = new LinkedHashMap<>();
+                trace.put("executionId", exec.getId());
+                trace.put("traceId", exec.getTraceId());
+                trace.put("threadId", exec.getLanggraphThreadId());
+                trace.put("userRequest", exec.getUserRequest());
+                trace.put("currentStage", exec.getCurrentStage());
+                trace.put("status", exec.getStatus());
+                trace.put("tokensUsed", exec.getTokensUsed());
+                trace.put("spentUsd", exec.getSpentUsd());
+                trace.put("retryCount", exec.getRetryCount());
+                trace.put("startedAt", exec.getStartedAt());
+                trace.put("completedAt", exec.getCompletedAt());
+                return trace;
+            }).toList();
+        return ApiResponse.ok(PageResponse.ofList(traces, page, size));
     }
 
     @GetMapping("/audit-logs")
-    public List<AuditEventEntity> auditLogs(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<AuditEventDto>> auditLogs(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return auditRepository.findTop200ByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
+        List<AuditEventDto> items = auditRepository
+            .findTop200ByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 }

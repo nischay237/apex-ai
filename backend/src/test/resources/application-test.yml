@@ -32,8 +32,12 @@ otel:
     disabled: true
 
 apex:
+  env: test
   ai-engine-url: ""
   internal-service-secret: apex-test-internal-hmac-secret-32bytes
+  timeouts:
+    connect-timeout-ms: 1000
+    read-timeout-ms: 2000
   jwt:
     issuer: https://apex-ai.test
     signing-secret: apex-test-jwt-signing-secret-must-be-32-bytes-minimum
@@ -41,7 +45,10 @@ apex:
     refresh-ttl-seconds: 604800
   encryption:
     key: apex-test-aes-256-gcm-key-32byte
+    key-version: v1
+    previous-keys: ""
   kafka:
     enabled: false
   rate-limit:
     requests-per-minute: 1000
+    auth-requests-per-minute: 200

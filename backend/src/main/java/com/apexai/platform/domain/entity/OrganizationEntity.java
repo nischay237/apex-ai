@@ -27,6 +27,10 @@ public class OrganizationEntity {
     @Column(name = "settings_json", nullable = false, columnDefinition = "TEXT")
     private String settingsJson = "{}";
 
+    @Version
+    @Column(name = "lock_version", nullable = false)
+    private long lockVersion = 0;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

@@ -54,8 +54,12 @@ springdoc:
     path: /swagger-ui.html
 
 apex:
+  env: ${APEX_ENV:local}
   ai-engine-url: ${APEX_AI_ENGINE_URL:http://localhost:8000}
   internal-service-secret: ${APEX_INTERNAL_SERVICE_SECRET:apex-dev-internal-hmac-secret-change-me}
+  timeouts:
+    connect-timeout-ms: ${APEX_HTTP_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${APEX_HTTP_READ_TIMEOUT_MS:5000}
   jwt:
     issuer: ${APEX_JWT_ISSUER:https://apex-ai.local}
     signing-secret: ${APEX_JWT_SIGNING_SECRET:apex-dev-jwt-signing-secret-must-be-32-bytes-minimum}
@@ -63,9 +67,12 @@ apex:
     refresh-ttl-seconds: ${APEX_JWT_REFRESH_TTL_SECONDS:604800}
   encryption:
     key: ${APEX_CREDENTIAL_ENCRYPTION_KEY:apex-dev-aes-256-gcm-key-32bytes!}
+    key-version: ${APEX_CREDENTIAL_ENCRYPTION_KEY_VERSION:v1}
+    previous-keys: ${APEX_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS:}
   kafka:
     enabled: ${APEX_KAFKA_ENABLED:false}
   rate-limit:
     requests-per-minute: ${APEX_RATE_LIMIT_RPM:180}
+    auth-requests-per-minute: ${APEX_AUTH_RATE_LIMIT_RPM:20}
   cors:
     allowed-origins: ${APEX_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

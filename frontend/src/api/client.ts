@@ -2,7 +2,23 @@ import { useAuthStore } from '@/stores/authStore';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+  error: { code: string; message: string; fieldErrors?: Record<string, string> | null } | null;
+  traceId: string;
+}
+
+export interface PagePayload<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+}
+
+async function rawRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { accessToken, clearAuth } = useAuthStore.getState();
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
@@ -17,33 +33,43 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     clearAuth();
     throw new Error('Session expired. Please sign in again.');
   }
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const errBody = await res.json();
-      detail = errBody.detail || errBody.message || errBody.title || detail;
-    } catch {
-      // ignore non-json error body
-    }
-    throw new Error(detail);
-  }
   if (res.status === 204) {
     return undefined as T;
   }
-  return res.json() as Promise<T>;
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg =
+      json?.error?.message ||
+      json?.detail ||
+      json?.message ||
+      `HTTP ${res.status}`;
+    const trace = json?.traceId ? ` [trace: ${json.traceId}]` : '';
+    throw new Error(`${msg}${trace}`);
+  }
+
+  // Unwrap standard Phase 1 ApiResponse<T> envelope cleanly
+  if (json && typeof json === 'object' && 'success' in json && 'data' in json) {
+    const data = json.data;
+    if (data && typeof data === 'object' && Array.isArray(data.items) && 'totalElements' in data) {
+      return data.items as T;
+    }
+    return data as T;
+  }
+  return json as T;
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
+  get: <T>(path: string) => rawRequest<T>(path),
   post: <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) =>
-    request<T>(path, {
+    rawRequest<T>(path, {
       method: 'POST',
       body: body !== undefined ? JSON.stringify(body) : undefined,
       headers: extraHeaders,
     }),
   put: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+    rawRequest<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+    rawRequest<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  delete: <T>(path: string) => rawRequest<T>(path, { method: 'DELETE' }),
 };

@@ -14,12 +14,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SecurityAndCryptoUnitTest {
 
     private final ApexProperties props = new ApexProperties(
+        "test",
         "http://localhost:8000",
         "unit-test-hmac-secret-32-bytes-minimum",
+        new ApexProperties.TimeoutProperties(2000, 5000),
         new ApexProperties.JwtProperties("https://apex.test", "jwt-secret-32-bytes-minimum-test", 900, 3600),
-        new ApexProperties.EncryptionProperties("aes-256-gcm-unit-test-secret-key"),
+        new ApexProperties.EncryptionProperties("aes-256-gcm-unit-test-secret-key", "v1", ""),
         new ApexProperties.KafkaProperties(false),
-        new ApexProperties.RateLimitProperties(120),
+        new ApexProperties.RateLimitProperties(120, 20),
         new ApexProperties.CorsProperties("http://localhost:5173")
     );
 

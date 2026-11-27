@@ -1,6 +1,7 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.CryptoService;
 import com.apexai.platform.common.OrgRole;
 import com.apexai.platform.config.CurrentUser;
@@ -9,6 +10,9 @@ import com.apexai.platform.domain.entity.AgentConfigurationEntity;
 import com.apexai.platform.domain.entity.AgentEntity;
 import com.apexai.platform.domain.repo.AgentConfigurationRepository;
 import com.apexai.platform.domain.repo.AgentRepository;
+import com.apexai.platform.dto.PlatformDtos.AgentConfigDto;
+import com.apexai.platform.dto.PlatformDtos.AgentSummaryDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuditService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -28,19 +32,22 @@ public class AgentController {
     private final JwtService jwtService;
     private final CryptoService cryptoService;
     private final AuditService auditService;
+    private final PlatformDtoMapper mapper;
 
     public AgentController(
         AgentRepository agentRepository,
         AgentConfigurationRepository configRepository,
         JwtService jwtService,
         CryptoService cryptoService,
-        AuditService auditService
+        AuditService auditService,
+        PlatformDtoMapper mapper
     ) {
         this.agentRepository = agentRepository;
         this.configRepository = configRepository;
         this.jwtService = jwtService;
         this.cryptoService = cryptoService;
         this.auditService = auditService;
+        this.mapper = mapper;
     }
 
     public record CreateAgentConfigRequest(
@@ -56,35 +63,36 @@ public class AgentController {
     ) {}
 
     @GetMapping
-    public List<Map<String, Object>> listAgents(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<AgentSummaryDto>> listAgents(Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         List<AgentEntity> agents = agentRepository.findByOrganizationIdOrderByDepartmentAsc(user.organizationId());
-        List<Map<String, Object>> response = new ArrayList<>();
+        List<AgentSummaryDto> response = new ArrayList<>();
         for (AgentEntity agent : agents) {
             AgentConfigurationEntity activeCfg = configRepository
                 .findFirstByAgentIdAndActiveTrueOrderByVersionDesc(agent.getId())
                 .orElse(null);
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("agent", agent);
-            item.put("activeConfig", activeCfg);
-            item.put("configVersions", configRepository.findByAgentIdOrderByVersionDesc(agent.getId()).size());
-            response.add(item);
+            int versions = configRepository.findByAgentIdOrderByVersionDesc(agent.getId()).size();
+            response.add(new AgentSummaryDto(mapper.toDto(agent), mapper.toDto(activeCfg), versions));
         }
-        return response;
+        return ApiResponse.ok(response);
     }
 
     @GetMapping("/{agentId}/configs")
-    public List<AgentConfigurationEntity> listConfigs(@PathVariable UUID agentId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<AgentConfigDto>> listConfigs(@PathVariable UUID agentId, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         agentRepository.findByIdAndOrganizationId(agentId, user.organizationId())
             .orElseThrow(() -> new ApiExceptions.NotFoundException("Agent not found"));
-        return configRepository.findByAgentIdOrderByVersionDesc(agentId);
+        return ApiResponse.ok(
+            configRepository.findByAgentIdOrderByVersionDesc(agentId).stream().map(mapper::toDto).toList()
+        );
     }
 
     @PostMapping("/{agentId}/configs")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public AgentConfigurationEntity createVersionedConfig(
+    public ApiResponse<AgentConfigDto> createVersionedConfig(
         @PathVariable UUID agentId,
         @Valid @RequestBody CreateAgentConfigRequest req,
         Authentication auth
@@ -124,8 +132,9 @@ public class AgentController {
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "AGENT_CONFIG_VERSION_CREATE", "AGENT", agent.getId().toString(),
-            "SUCCESS", Map.of("agentCode", agent.getCode(), "version", nextVersion, "model", cfg.getModelName()), null
+            "SUCCESS", Map.of("agentCode", agent.getCode(), "version", nextVersion, "model", cfg.getModelName()),
+            ApiResponse.currentTraceId()
         );
-        return cfg;
+        return ApiResponse.ok(mapper.toDto(cfg));
     }
 }

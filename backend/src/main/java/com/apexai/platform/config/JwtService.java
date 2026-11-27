@@ -3,6 +3,7 @@ package com.apexai.platform.config;
 import com.apexai.platform.common.ApiExceptions;
 import com.apexai.platform.common.OrgRole;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import org.slf4j.MDC;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
@@ -65,11 +66,15 @@ public class JwtService {
         if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
             throw new ApiExceptions.UnauthorizedException("Missing or invalid JWT authentication");
         }
+        String orgId = jwt.getClaimAsString("orgId");
+        if (orgId != null) {
+            MDC.put("orgId", orgId);
+        }
         return new CurrentUser(
             UUID.fromString(jwt.getSubject()),
             jwt.getClaimAsString("email"),
             jwt.getClaimAsString("fullName"),
-            UUID.fromString(jwt.getClaimAsString("orgId")),
+            UUID.fromString(orgId),
             OrgRole.valueOf(jwt.getClaimAsString("role"))
         );
     }

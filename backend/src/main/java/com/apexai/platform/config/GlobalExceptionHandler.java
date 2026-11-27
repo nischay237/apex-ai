@@ -1,60 +1,66 @@
 package com.apexai.platform.config;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import jakarta.persistence.OptimisticLockException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(ApiExceptions.ApiException.class)
-    public ProblemDetail handleApiException(ApiExceptions.ApiException ex) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
-        pd.setTitle(ex.getErrorCode());
-        pd.setProperty("errorCode", ex.getErrorCode());
-        pd.setProperty("timestamp", Instant.now().toString());
-        return pd;
+    public ResponseEntity<ApiResponse<Void>> handleApiException(ApiExceptions.ApiException ex) {
+        return ResponseEntity.status(ex.getStatus())
+            .body(ApiResponse.fail(ex.getErrorCode(), ex.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request validation failed");
-        pd.setTitle("VALIDATION_ERROR");
+    public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
         Map<String, String> fieldErrors = new LinkedHashMap<>();
         for (FieldError err : ex.getBindingResult().getFieldErrors()) {
             fieldErrors.put(err.getField(), err.getDefaultMessage());
         }
-        pd.setProperty("errors", fieldErrors);
-        pd.setProperty("timestamp", Instant.now().toString());
-        return pd;
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.fail("VALIDATION_ERROR", "Request validation failed", fieldErrors));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+            .body(ApiResponse.fail("FORBIDDEN", "Insufficient role permissions for this operation"));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(ApiResponse.fail("NOT_FOUND", "Endpoint or resource not found"));
     }
 
     @ExceptionHandler({OptimisticLockException.class, ObjectOptimisticLockingFailureException.class})
-    public ProblemDetail handleOptimisticLock(Exception ex) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(
-            HttpStatus.CONFLICT,
-            "Concurrent state modification detected. Refresh and retry."
-        );
-        pd.setTitle("CONCURRENT_MODIFICATION");
-        pd.setProperty("timestamp", Instant.now().toString());
-        return pd;
+    public ResponseEntity<ApiResponse<Void>> handleOptimisticLock(Exception ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiResponse.fail("CONCURRENT_MODIFICATION", "Concurrent state modification detected. Refresh and retry."));
     }
 
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleUnexpected(Exception ex) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Internal platform error");
-        pd.setTitle("INTERNAL_ERROR");
-        pd.setProperty("timestamp", Instant.now().toString());
-        return pd;
+    public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex) {
+        log.error("Unhandled API exception: {}", ex.getMessage(), ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+            .body(ApiResponse.fail("INTERNAL_ERROR", "Internal platform error"));
     }
 }

@@ -1,16 +1,21 @@
 package com.apexai.platform.web;
 
+import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
-import com.apexai.platform.domain.entity.EvaluationResultEntity;
-import com.apexai.platform.domain.entity.SecurityFindingEntity;
-import com.apexai.platform.domain.entity.TestExecutionEntity;
 import com.apexai.platform.domain.entity.WorkflowExecutionEntity;
 import com.apexai.platform.domain.repo.EvaluationResultRepository;
 import com.apexai.platform.domain.repo.SecurityFindingRepository;
 import com.apexai.platform.domain.repo.TestExecutionRepository;
 import com.apexai.platform.domain.repo.WorkflowExecutionRepository;
+import com.apexai.platform.dto.PlatformDtos.EvaluationResultDto;
+import com.apexai.platform.dto.PlatformDtos.SecurityFindingDto;
+import com.apexai.platform.dto.PlatformDtos.TestExecutionDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,52 +32,91 @@ public class VerificationController {
     private final EvaluationResultRepository evaluationRepository;
     private final WorkflowExecutionRepository executionRepository;
     private final JwtService jwtService;
+    private final PlatformDtoMapper mapper;
 
     public VerificationController(
         TestExecutionRepository testRepository,
         SecurityFindingRepository securityRepository,
         EvaluationResultRepository evaluationRepository,
         WorkflowExecutionRepository executionRepository,
-        JwtService jwtService
+        JwtService jwtService,
+        PlatformDtoMapper mapper
     ) {
         this.testRepository = testRepository;
         this.securityRepository = securityRepository;
         this.evaluationRepository = evaluationRepository;
         this.executionRepository = executionRepository;
         this.jwtService = jwtService;
+        this.mapper = mapper;
     }
 
     @GetMapping("/tests")
-    public List<TestExecutionEntity> listTests(@RequestParam(required = false) UUID executionId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<TestExecutionDto>> listTests(
+        @RequestParam(required = false) UUID executionId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         Set<UUID> orgExecIds = orgExecutionIds(auth);
-        if (executionId != null && orgExecIds.contains(executionId)) {
-            return testRepository.findByExecutionIdOrderByCreatedAtDesc(executionId);
+        List<TestExecutionDto> items;
+        if (executionId != null) {
+            if (!orgExecIds.contains(executionId)) {
+                throw new ApiExceptions.NotFoundException("Execution not found");
+            }
+            items = testRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
+                .stream().map(mapper::toDto).toList();
+        } else {
+            items = testRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+                .stream().map(mapper::toDto).toList();
         }
-        return testRepository.findTop100ByOrderByCreatedAtDesc().stream()
-            .filter(t -> orgExecIds.contains(t.getExecutionId()))
-            .toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @GetMapping("/security/findings")
-    public List<SecurityFindingEntity> listFindings(@RequestParam(required = false) UUID executionId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<SecurityFindingDto>> listFindings(
+        @RequestParam(required = false) UUID executionId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         Set<UUID> orgExecIds = orgExecutionIds(auth);
-        if (executionId != null && orgExecIds.contains(executionId)) {
-            return securityRepository.findByExecutionIdOrderByCreatedAtDesc(executionId);
+        List<SecurityFindingDto> items;
+        if (executionId != null) {
+            if (!orgExecIds.contains(executionId)) {
+                throw new ApiExceptions.NotFoundException("Execution not found");
+            }
+            items = securityRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
+                .stream().map(mapper::toDto).toList();
+        } else {
+            items = securityRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+                .stream().map(mapper::toDto).toList();
         }
-        return securityRepository.findTop200ByOrderByCreatedAtDesc().stream()
-            .filter(f -> orgExecIds.contains(f.getExecutionId()))
-            .toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @GetMapping("/evaluations")
-    public List<EvaluationResultEntity> listEvaluations(@RequestParam(required = false) UUID executionId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<EvaluationResultDto>> listEvaluations(
+        @RequestParam(required = false) UUID executionId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         Set<UUID> orgExecIds = orgExecutionIds(auth);
-        if (executionId != null && orgExecIds.contains(executionId)) {
-            return evaluationRepository.findByExecutionIdOrderByCreatedAtDesc(executionId);
+        List<EvaluationResultDto> items;
+        if (executionId != null) {
+            if (!orgExecIds.contains(executionId)) {
+                throw new ApiExceptions.NotFoundException("Execution not found");
+            }
+            items = evaluationRepository.findByExecutionIdOrderByCreatedAtDesc(executionId)
+                .stream().map(mapper::toDto).toList();
+        } else {
+            items = evaluationRepository.findByExecutionIdInOrderByCreatedAtDesc(orgExecIds)
+                .stream().map(mapper::toDto).toList();
         }
-        return evaluationRepository.findTop200ByOrderByCreatedAtDesc().stream()
-            .filter(e -> orgExecIds.contains(e.getExecutionId()))
-            .toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     private Set<UUID> orgExecutionIds(Authentication auth) {

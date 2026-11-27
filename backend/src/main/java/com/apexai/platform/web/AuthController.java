@@ -1,6 +1,7 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.OrgRole;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
@@ -10,6 +11,9 @@ import com.apexai.platform.domain.entity.UserEntity;
 import com.apexai.platform.domain.repo.OrganizationMemberRepository;
 import com.apexai.platform.domain.repo.OrganizationRepository;
 import com.apexai.platform.domain.repo.UserRepository;
+import com.apexai.platform.dto.PlatformDtos.MemberDto;
+import com.apexai.platform.dto.PlatformDtos.OrganizationDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuthService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -17,6 +21,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -32,19 +37,22 @@ public class AuthController {
     private final OrganizationRepository organizationRepository;
     private final OrganizationMemberRepository memberRepository;
     private final UserRepository userRepository;
+    private final PlatformDtoMapper mapper;
 
     public AuthController(
         AuthService authService,
         JwtService jwtService,
         OrganizationRepository organizationRepository,
         OrganizationMemberRepository memberRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        PlatformDtoMapper mapper
     ) {
         this.authService = authService;
         this.jwtService = jwtService;
         this.organizationRepository = organizationRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
+        this.mapper = mapper;
     }
 
     public record RegisterRequest(
@@ -63,20 +71,22 @@ public class AuthController {
 
     public record OrgSettingsUpdate(String name, BigDecimal monthlyBudgetUsd, String settingsJson) {}
 
+    public record MeResponse(CurrentUser user, OrganizationDto organization) {}
+
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public AuthService.AuthTokens register(@Valid @RequestBody RegisterRequest req) {
-        return authService.register(req.email(), req.password(), req.fullName(), req.organizationName());
+    public ApiResponse<AuthService.AuthTokens> register(@Valid @RequestBody RegisterRequest req) {
+        return ApiResponse.ok(authService.register(req.email(), req.password(), req.fullName(), req.organizationName()));
     }
 
     @PostMapping("/login")
-    public AuthService.AuthTokens login(@Valid @RequestBody LoginRequest req) {
-        return authService.login(req.email(), req.password());
+    public ApiResponse<AuthService.AuthTokens> login(@Valid @RequestBody LoginRequest req) {
+        return ApiResponse.ok(authService.login(req.email(), req.password()));
     }
 
     @PostMapping("/refresh")
-    public AuthService.AuthTokens refresh(@Valid @RequestBody RefreshRequest req) {
-        return authService.refresh(req.refreshToken());
+    public ApiResponse<AuthService.AuthTokens> refresh(@Valid @RequestBody RefreshRequest req) {
+        return ApiResponse.ok(authService.refresh(req.refreshToken()));
     }
 
     @PostMapping("/logout")
@@ -87,44 +97,32 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public Map<String, Object> me(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<MeResponse> me(Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         OrganizationEntity org = organizationRepository.findById(user.organizationId())
             .orElseThrow(() -> new ApiExceptions.NotFoundException("Organization not found"));
-        return Map.of(
-            "user", user,
-            "organization", Map.of(
-                "id", org.getId(),
-                "name", org.getName(),
-                "slug", org.getSlug(),
-                "planTier", org.getPlanTier(),
-                "monthlyBudgetUsd", org.getMonthlyBudgetUsd()
-            )
-        );
+        return ApiResponse.ok(new MeResponse(user, mapper.toDto(org)));
     }
 
     @GetMapping("/organization/members")
-    public List<Map<String, Object>> members(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<MemberDto>> members(Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         List<OrganizationMemberEntity> memberships = memberRepository.findByOrganizationId(user.organizationId());
-        List<Map<String, Object>> result = new ArrayList<>();
+        List<MemberDto> result = new ArrayList<>();
         for (OrganizationMemberEntity m : memberships) {
             UserEntity u = userRepository.findById(m.getUserId()).orElse(null);
             if (u != null) {
-                result.add(Map.of(
-                    "userId", u.getId(),
-                    "email", u.getEmail(),
-                    "fullName", u.getFullName(),
-                    "role", m.getRole().name(),
-                    "joinedAt", m.getCreatedAt()
-                ));
+                result.add(new MemberDto(u.getId(), u.getEmail(), u.getFullName(), m.getRole().name(), m.getCreatedAt()));
             }
         }
-        return result;
+        return ApiResponse.ok(result);
     }
 
     @PatchMapping("/organization/settings")
-    public OrganizationEntity updateOrgSettings(@RequestBody OrgSettingsUpdate req, Authentication auth) {
+    @Transactional
+    public ApiResponse<OrganizationDto> updateOrgSettings(@RequestBody OrgSettingsUpdate req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ADMIN);
         OrganizationEntity org = organizationRepository.findById(user.organizationId())
@@ -133,6 +131,6 @@ public class AuthController {
         if (req.monthlyBudgetUsd() != null) org.setMonthlyBudgetUsd(req.monthlyBudgetUsd());
         if (req.settingsJson() != null) org.setSettingsJson(req.settingsJson());
         org.setUpdatedAt(Instant.now());
-        return organizationRepository.save(org);
+        return ApiResponse.ok(mapper.toDto(organizationRepository.save(org)));
     }
 }

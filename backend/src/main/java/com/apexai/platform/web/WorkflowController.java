@@ -1,12 +1,16 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.OrgRole;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
 import com.apexai.platform.domain.entity.WorkflowEntity;
 import com.apexai.platform.domain.repo.ProjectRepository;
 import com.apexai.platform.domain.repo.WorkflowRepository;
+import com.apexai.platform.dto.PlatformDtos.WorkflowDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuditService;
 import com.apexai.platform.service.BootstrapService;
 import jakarta.validation.Valid;
@@ -14,6 +18,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -29,17 +34,20 @@ public class WorkflowController {
     private final ProjectRepository projectRepository;
     private final JwtService jwtService;
     private final AuditService auditService;
+    private final PlatformDtoMapper mapper;
 
     public WorkflowController(
         WorkflowRepository workflowRepository,
         ProjectRepository projectRepository,
         JwtService jwtService,
-        AuditService auditService
+        AuditService auditService,
+        PlatformDtoMapper mapper
     ) {
         this.workflowRepository = workflowRepository;
         this.projectRepository = projectRepository;
         this.jwtService = jwtService;
         this.auditService = auditService;
+        this.mapper = mapper;
     }
 
     public record SaveWorkflowRequest(
@@ -51,16 +59,25 @@ public class WorkflowController {
     ) {}
 
     @GetMapping
-    public List<WorkflowEntity> list(@RequestParam(required = false) UUID projectId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<WorkflowDto>> list(
+        @RequestParam(required = false) UUID projectId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return projectId != null
+        List<WorkflowDto> items = (projectId != null
             ? workflowRepository.findByProjectIdAndOrganizationIdOrderByUpdatedAtDesc(projectId, user.organizationId())
-            : workflowRepository.findByOrganizationIdOrderByUpdatedAtDesc(user.organizationId());
+            : workflowRepository.findByOrganizationIdOrderByUpdatedAtDesc(user.organizationId()))
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public WorkflowEntity create(@Valid @RequestBody SaveWorkflowRequest req, Authentication auth) {
+    @Transactional
+    public ApiResponse<WorkflowDto> create(@Valid @RequestBody SaveWorkflowRequest req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
 
@@ -82,13 +99,14 @@ public class WorkflowController {
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "WORKFLOW_CREATE", "WORKFLOW", wf.getId().toString(),
-            "SUCCESS", Map.of("name", wf.getName()), null
+            "SUCCESS", Map.of("name", wf.getName()), ApiResponse.currentTraceId()
         );
-        return wf;
+        return ApiResponse.ok(mapper.toDto(wf));
     }
 
     @PutMapping("/{id}")
-    public WorkflowEntity update(@PathVariable UUID id, @Valid @RequestBody SaveWorkflowRequest req, Authentication auth) {
+    @Transactional
+    public ApiResponse<WorkflowDto> update(@PathVariable UUID id, @Valid @RequestBody SaveWorkflowRequest req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
 
@@ -105,6 +123,6 @@ public class WorkflowController {
         }
         wf.setVersion(wf.getVersion() + 1);
         wf.setUpdatedAt(Instant.now());
-        return workflowRepository.save(wf);
+        return ApiResponse.ok(mapper.toDto(workflowRepository.save(wf)));
     }
 }

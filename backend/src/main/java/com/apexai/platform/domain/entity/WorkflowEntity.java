@@ -38,6 +38,10 @@ public class WorkflowEntity {
     @Column(name = "created_by")
     private UUID createdBy;
 
+    @Version
+    @Column(name = "lock_version", nullable = false)
+    private long lockVersion = 0;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

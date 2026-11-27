@@ -21,13 +21,20 @@ management:
         enabled: false
 
 apex:
+  env: local
   ai-engine-url: ${APEX_AI_ENGINE_URL:http://127.0.0.1:8000}
   internal-service-secret: apex-local-dev-hmac-secret-32bytes-minimum
+  timeouts:
+    connect-timeout-ms: 2000
+    read-timeout-ms: 8000
   jwt:
     signing-secret: apex-local-dev-jwt-signing-secret-must-be-32-bytes-min
   encryption:
     key: apex-dev-aes-256-gcm-key-32bytes!
+    key-version: v1
+    previous-keys: ""
   kafka:
     enabled: false
   rate-limit:
     requests-per-minute: 600
+    auth-requests-per-minute: 60

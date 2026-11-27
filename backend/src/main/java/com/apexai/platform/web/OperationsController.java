@@ -1,7 +1,9 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.OrgRole;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.AiEngineClient;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
@@ -12,12 +14,16 @@ import com.apexai.platform.domain.repo.ApprovalRepository;
 import com.apexai.platform.domain.repo.DeploymentRecordRepository;
 import com.apexai.platform.domain.repo.IncidentRepository;
 import com.apexai.platform.domain.repo.ProjectRepository;
+import com.apexai.platform.dto.PlatformDtos.DeploymentDto;
+import com.apexai.platform.dto.PlatformDtos.IncidentDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuditService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -36,6 +42,7 @@ public class OperationsController {
     private final AiEngineClient aiEngineClient;
     private final JwtService jwtService;
     private final AuditService auditService;
+    private final PlatformDtoMapper mapper;
 
     public OperationsController(
         DeploymentRecordRepository deploymentRepository,
@@ -44,7 +51,8 @@ public class OperationsController {
         ProjectRepository projectRepository,
         AiEngineClient aiEngineClient,
         JwtService jwtService,
-        AuditService auditService
+        AuditService auditService,
+        PlatformDtoMapper mapper
     ) {
         this.deploymentRepository = deploymentRepository;
         this.incidentRepository = incidentRepository;
@@ -53,6 +61,7 @@ public class OperationsController {
         this.aiEngineClient = aiEngineClient;
         this.jwtService = jwtService;
         this.auditService = auditService;
+        this.mapper = mapper;
     }
 
     public record CreateIncidentRequest(
@@ -66,14 +75,23 @@ public class OperationsController {
     public record RollbackRequest(@NotNull UUID approvalId, String reason) {}
 
     @GetMapping("/deployments")
-    public List<DeploymentRecordEntity> listDeployments(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<DeploymentDto>> listDeployments(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return deploymentRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
+        List<DeploymentDto> items = deploymentRepository
+            .findByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @PostMapping("/deployments/{id}/rollback")
     @ResponseStatus(HttpStatus.CREATED)
-    public DeploymentRecordEntity rollback(
+    @Transactional
+    public ApiResponse<DeploymentDto> rollback(
         @PathVariable UUID id,
         @Valid @RequestBody RollbackRequest req,
         Authentication auth
@@ -111,20 +129,29 @@ public class OperationsController {
             user.organizationId(), "USER", user.userId().toString(),
             "DEPLOYMENT_ROLLBACK", "DEPLOYMENT", target.getId().toString(),
             "SUCCESS", Map.of("rollbackId", rollbackRecord.getId().toString(), "reason", req.reason() == null ? "" : req.reason()),
-            null
+            ApiResponse.currentTraceId()
         );
-        return rollbackRecord;
+        return ApiResponse.ok(mapper.toDto(rollbackRecord));
     }
 
     @GetMapping("/incidents")
-    public List<IncidentEntity> listIncidents(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<IncidentDto>> listIncidents(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return incidentRepository.findByOrganizationIdOrderByDetectedAtDesc(user.organizationId());
+        List<IncidentDto> items = incidentRepository
+            .findByOrganizationIdOrderByDetectedAtDesc(user.organizationId())
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @PostMapping("/incidents")
     @ResponseStatus(HttpStatus.CREATED)
-    public IncidentEntity createIncident(@Valid @RequestBody CreateIncidentRequest req, Authentication auth) {
+    @Transactional
+    public ApiResponse<IncidentDto> createIncident(@Valid @RequestBody CreateIncidentRequest req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
         projectRepository.findByIdAndOrganizationId(req.projectId(), user.organizationId())
@@ -143,13 +170,14 @@ public class OperationsController {
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "INCIDENT_REPORT", "INCIDENT", inc.getId().toString(),
-            "SUCCESS", Map.of("severity", inc.getSeverity(), "title", inc.getTitle()), null
+            "SUCCESS", Map.of("severity", inc.getSeverity(), "title", inc.getTitle()), ApiResponse.currentTraceId()
         );
-        return inc;
+        return ApiResponse.ok(mapper.toDto(inc));
     }
 
     @PostMapping("/incidents/{id}/investigate")
-    public IncidentEntity triggerSreInvestigation(@PathVariable UUID id, Authentication auth) {
+    @Transactional
+    public ApiResponse<IncidentDto> triggerSreInvestigation(@PathVariable UUID id, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
         IncidentEntity inc = incidentRepository.findByIdAndOrganizationId(id, user.organizationId())
@@ -171,12 +199,12 @@ public class OperationsController {
                 : "SRE investigation queued; awaiting AI Execution Plane telemetry worker.");
         }
         inc.setUpdatedAt(Instant.now());
-        incidentRepository.save(inc);
-        return inc;
+        return ApiResponse.ok(mapper.toDto(incidentRepository.save(inc)));
     }
 
     @PostMapping("/incidents/{id}/resolve")
-    public IncidentEntity resolveIncident(@PathVariable UUID id, Authentication auth) {
+    @Transactional
+    public ApiResponse<IncidentDto> resolveIncident(@PathVariable UUID id, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ADMIN);
         IncidentEntity inc = incidentRepository.findByIdAndOrganizationId(id, user.organizationId())
@@ -190,8 +218,8 @@ public class OperationsController {
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "INCIDENT_RESOLVED", "INCIDENT", inc.getId().toString(),
-            "SUCCESS", Map.of("title", inc.getTitle()), null
+            "SUCCESS", Map.of("title", inc.getTitle()), ApiResponse.currentTraceId()
         );
-        return inc;
+        return ApiResponse.ok(mapper.toDto(inc));
     }
 }

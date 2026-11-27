@@ -1,20 +1,25 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.CryptoService;
 import com.apexai.platform.common.OrgRole;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.AiEngineClient;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
 import com.apexai.platform.domain.entity.RepositoryEntity;
 import com.apexai.platform.domain.repo.ProjectRepository;
 import com.apexai.platform.domain.repo.RepositoryJpaRepository;
+import com.apexai.platform.dto.PlatformDtos.RepositoryDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuditService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -32,6 +37,7 @@ public class RepositoryController {
     private final CryptoService cryptoService;
     private final AiEngineClient aiEngineClient;
     private final AuditService auditService;
+    private final PlatformDtoMapper mapper;
 
     public RepositoryController(
         RepositoryJpaRepository repoRepository,
@@ -39,7 +45,8 @@ public class RepositoryController {
         JwtService jwtService,
         CryptoService cryptoService,
         AiEngineClient aiEngineClient,
-        AuditService auditService
+        AuditService auditService,
+        PlatformDtoMapper mapper
     ) {
         this.repoRepository = repoRepository;
         this.projectRepository = projectRepository;
@@ -47,6 +54,7 @@ public class RepositoryController {
         this.cryptoService = cryptoService;
         this.aiEngineClient = aiEngineClient;
         this.auditService = auditService;
+        this.mapper = mapper;
     }
 
     public record ConnectRepoRequest(
@@ -62,18 +70,25 @@ public class RepositoryController {
     public record SearchRagRequest(@NotBlank String query, Integer topK) {}
 
     @GetMapping
-    public List<RepositoryEntity> list(@RequestParam(required = false) UUID projectId, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<RepositoryDto>> list(
+        @RequestParam(required = false) UUID projectId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        List<RepositoryEntity> repos = projectId != null
+        List<RepositoryDto> repos = (projectId != null
             ? repoRepository.findByProjectIdAndOrganizationIdOrderByCreatedAtDesc(projectId, user.organizationId())
-            : repoRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
-        repos.forEach(r -> r.setEncryptedCredentialRef(null));
-        return repos;
+            : repoRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId()))
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(repos, page, size));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public RepositoryEntity connect(@Valid @RequestBody ConnectRepoRequest req, Authentication auth) {
+    @Transactional
+    public ApiResponse<RepositoryDto> connect(@Valid @RequestBody ConnectRepoRequest req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
 
@@ -99,20 +114,43 @@ public class RepositoryController {
             ? "PR_ONLY" : req.accessScope().trim().toUpperCase());
         if (req.accessToken() != null && !req.accessToken().isBlank()) {
             repo.setEncryptedCredentialRef(cryptoService.encrypt(req.accessToken().trim()));
+            auditService.record(
+                user.organizationId(), "USER", user.userId().toString(),
+                "CREDENTIAL_STORE", "REPOSITORY", repo.getId().toString(),
+                "SUCCESS", Map.of("fullName", fullName), ApiResponse.currentTraceId()
+            );
         }
         repoRepository.save(repo);
 
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "REPOSITORY_CONNECT", "REPOSITORY", repo.getId().toString(),
-            "SUCCESS", Map.of("fullName", fullName, "accessScope", repo.getAccessScope()), null
+            "SUCCESS", Map.of("fullName", fullName, "accessScope", repo.getAccessScope()), ApiResponse.currentTraceId()
         );
+        return ApiResponse.ok(mapper.toDto(repo));
+    }
+
+    @DeleteMapping("/{id}/credential")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void revokeCredential(@PathVariable UUID id, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ADMIN);
+        RepositoryEntity repo = repoRepository.findByIdAndOrganizationId(id, user.organizationId())
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Repository not found"));
         repo.setEncryptedCredentialRef(null);
-        return repo;
+        repo.setUpdatedAt(Instant.now());
+        repoRepository.save(repo);
+        auditService.record(
+            user.organizationId(), "USER", user.userId().toString(),
+            "CREDENTIAL_REVOKE", "REPOSITORY", repo.getId().toString(),
+            "SUCCESS", Map.of("fullName", repo.getFullName()), ApiResponse.currentTraceId()
+        );
     }
 
     @PostMapping("/{id}/index")
-    public Map<String, Object> triggerIndex(@PathVariable UUID id, Authentication auth) {
+    @Transactional
+    public ApiResponse<Map<String, Object>> triggerIndex(@PathVariable UUID id, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         jwtService.requireRole(user, OrgRole.ENGINEER);
 
@@ -135,22 +173,24 @@ public class RepositoryController {
         auditService.record(
             user.organizationId(), "USER", user.userId().toString(),
             "REPOSITORY_INDEX", "REPOSITORY", repo.getId().toString(),
-            "SUCCESS", Map.of("dispatchedToAiEngine", dispatched), null
+            "SUCCESS", Map.of("dispatchedToAiEngine", dispatched), ApiResponse.currentTraceId()
         );
-        return Map.of("repositoryId", repo.getId(), "status", repo.getStatus(), "dispatched", dispatched);
+        return ApiResponse.ok(Map.of("repositoryId", repo.getId(), "status", repo.getStatus(), "dispatched", dispatched));
     }
 
     @PostMapping("/{id}/search")
-    public String searchRag(@PathVariable UUID id, @Valid @RequestBody SearchRagRequest req, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<String> searchRag(@PathVariable UUID id, @Valid @RequestBody SearchRagRequest req, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         RepositoryEntity repo = repoRepository.findByIdAndOrganizationId(id, user.organizationId())
             .orElseThrow(() -> new ApiExceptions.NotFoundException("Repository not found"));
 
-        return aiEngineClient.postSignedForString("/api/v1/rag/search", Map.of(
+        String raw = aiEngineClient.postSignedForString("/api/v1/rag/search", Map.of(
             "organization_id", user.organizationId().toString(),
             "repository_id", repo.getId().toString(),
             "query", req.query(),
             "top_k", req.topK() != null ? req.topK() : 6
         ));
+        return ApiResponse.ok(raw);
     }
 }

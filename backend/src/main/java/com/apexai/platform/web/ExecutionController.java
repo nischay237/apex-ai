@@ -1,11 +1,16 @@
 package com.apexai.platform.web;
 
 import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.HmacSigner;
+import com.apexai.platform.common.PageResponse;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
 import com.apexai.platform.domain.entity.WorkflowExecutionEntity;
 import com.apexai.platform.domain.repo.*;
+import com.apexai.platform.dto.PlatformDtos.ExecutionDetailDto;
+import com.apexai.platform.dto.PlatformDtos.WorkflowExecutionDto;
+import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.ExecutionStreamService;
 import com.apexai.platform.service.PlatformWorkflowService;
 import jakarta.validation.Valid;
@@ -14,6 +19,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.core.type.TypeReference;
@@ -41,6 +47,7 @@ public class ExecutionController {
     private final JwtService jwtService;
     private final HmacSigner hmacSigner;
     private final ObjectMapper objectMapper;
+    private final PlatformDtoMapper mapper;
 
     public ExecutionController(
         PlatformWorkflowService workflowService,
@@ -57,7 +64,8 @@ public class ExecutionController {
         ExecutionStreamService streamService,
         JwtService jwtService,
         HmacSigner hmacSigner,
-        ObjectMapper objectMapper
+        ObjectMapper objectMapper,
+        PlatformDtoMapper mapper
     ) {
         this.workflowService = workflowService;
         this.executionRepository = executionRepository;
@@ -74,6 +82,7 @@ public class ExecutionController {
         this.jwtService = jwtService;
         this.hmacSigner = hmacSigner;
         this.objectMapper = objectMapper;
+        this.mapper = mapper;
     }
 
     public record StartExecutionRequest(
@@ -86,14 +95,22 @@ public class ExecutionController {
     ) {}
 
     @GetMapping("/executions")
-    public List<WorkflowExecutionEntity> list(Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<PageResponse<WorkflowExecutionDto>> list(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size,
+        Authentication auth
+    ) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return executionRepository.findTop100ByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
+        List<WorkflowExecutionDto> items = executionRepository
+            .findTop100ByOrganizationIdOrderByCreatedAtDesc(user.organizationId())
+            .stream().map(mapper::toDto).toList();
+        return ApiResponse.ok(PageResponse.ofList(items, page, size));
     }
 
     @PostMapping("/executions")
     @ResponseStatus(HttpStatus.CREATED)
-    public WorkflowExecutionEntity start(
+    public ApiResponse<WorkflowExecutionDto> start(
         @Valid @RequestBody StartExecutionRequest req,
         @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyHeader,
         Authentication auth
@@ -101,30 +118,33 @@ public class ExecutionController {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         String key = (req.idempotencyKey() != null && !req.idempotencyKey().isBlank())
             ? req.idempotencyKey() : idempotencyHeader;
-        return workflowService.startExecution(
+        WorkflowExecutionEntity exec = workflowService.startExecution(
             user, req.workflowId(), req.repositoryId(), req.userRequest(),
             key, req.budgetUsd(), req.tokenBudget()
         );
+        return ApiResponse.ok(mapper.toDto(exec));
     }
 
     @GetMapping("/executions/{id}")
-    public Map<String, Object> detail(@PathVariable UUID id, Authentication auth) {
+    @Transactional(readOnly = true)
+    public ApiResponse<ExecutionDetailDto> detail(@PathVariable UUID id, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
         WorkflowExecutionEntity exec = executionRepository.findByIdAndOrganizationId(id, user.organizationId())
             .orElseThrow(() -> new ApiExceptions.NotFoundException("Execution not found"));
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("execution", exec);
-        result.put("tasks", taskRepository.findByExecutionIdOrderByCreatedAtAsc(id));
-        result.put("messages", messageRepository.findByExecutionIdOrderByCreatedAtAsc(id));
-        result.put("toolCalls", toolCallRepository.findByExecutionIdOrderByCreatedAtAsc(id));
-        result.put("testExecutions", testRepository.findByExecutionIdOrderByCreatedAtDesc(id));
-        result.put("securityFindings", securityRepository.findByExecutionIdOrderByCreatedAtDesc(id));
-        result.put("evaluations", evaluationRepository.findByExecutionIdOrderByCreatedAtDesc(id));
-        result.put("approvals", approvalRepository.findByExecutionIdOrderByCreatedAtDesc(id));
-        result.put("deployments", deploymentRepository.findByExecutionIdOrderByCreatedAtDesc(id));
-        result.put("tokenUsage", tokenUsageRepository.findByExecutionIdOrderByRecordedAtAsc(id));
-        return result;
+        ExecutionDetailDto dto = new ExecutionDetailDto(
+            mapper.toDto(exec),
+            taskRepository.findByExecutionIdOrderByCreatedAtAsc(id).stream().map(mapper::toDto).toList(),
+            messageRepository.findByExecutionIdOrderByCreatedAtAsc(id).stream().map(mapper::toDto).toList(),
+            toolCallRepository.findByExecutionIdOrderByCreatedAtAsc(id).stream().map(mapper::toDto).toList(),
+            testRepository.findByExecutionIdOrderByCreatedAtDesc(id).stream().map(mapper::toDto).toList(),
+            securityRepository.findByExecutionIdOrderByCreatedAtDesc(id).stream().map(mapper::toDto).toList(),
+            evaluationRepository.findByExecutionIdOrderByCreatedAtDesc(id).stream().map(mapper::toDto).toList(),
+            approvalRepository.findByExecutionIdOrderByCreatedAtDesc(id).stream().map(mapper::toDto).toList(),
+            deploymentRepository.findByExecutionIdOrderByCreatedAtDesc(id).stream().map(mapper::toDto).toList(),
+            tokenUsageRepository.findByExecutionIdOrderByRecordedAtAsc(id).stream().map(mapper::toDto).toList()
+        );
+        return ApiResponse.ok(dto);
     }
 
     @GetMapping(value = "/executions/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -136,14 +156,14 @@ public class ExecutionController {
     }
 
     @PostMapping("/executions/{id}/cancel")
-    public WorkflowExecutionEntity cancel(@PathVariable UUID id, Authentication auth) {
+    public ApiResponse<WorkflowExecutionDto> cancel(@PathVariable UUID id, Authentication auth) {
         CurrentUser user = jwtService.extractCurrentUser(auth);
-        return workflowService.cancelExecution(user, id);
+        return ApiResponse.ok(mapper.toDto(workflowService.cancelExecution(user, id)));
     }
 
     @PostMapping("/internal/events")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public Map<String, String> receiveInternalEvent(
+    public ApiResponse<Map<String, String>> receiveInternalEvent(
         @RequestHeader(value = "X-Apex-Timestamp", required = false) String timestamp,
         @RequestHeader(value = "X-Apex-Signature", required = false) String signature,
         @RequestBody String rawBody
@@ -154,7 +174,7 @@ public class ExecutionController {
         try {
             Map<String, Object> payload = objectMapper.readValue(rawBody, new TypeReference<>() {});
             workflowService.ingestInternalEvent(payload);
-            return Map.of("status", "accepted");
+            return ApiResponse.ok(Map.of("status", "accepted"));
         } catch (ApiExceptions.ApiException ex) {
             throw ex;
         } catch (Exception ex) {

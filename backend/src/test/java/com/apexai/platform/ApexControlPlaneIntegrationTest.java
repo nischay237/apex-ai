@@ -35,6 +35,15 @@ class ApexControlPlaneIntegrationTest {
 
     @Test
     void fullControlPlaneLifecycleAuthWorkflowInternalEventApprovalAndAnalytics() throws Exception {
+        // 0. Health & readiness endpoints + trace correlation propagation
+        mockMvc.perform(get("/api/v1/health/ready").header("X-Trace-Id", "phase1-trace-001"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("X-Trace-Id", "phase1-trace-001"))
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.traceId").value("phase1-trace-001"))
+            .andExpect(jsonPath("$.data.ready").value(true))
+            .andExpect(jsonPath("$.data.database").value("UP"));
+
         // 1. Register organization owner (seeds 7 specialist agents + starter project + 14-stage workflow)
         MvcResult regResult = mockMvc.perform(post("/api/v1/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -47,11 +56,14 @@ class ApexControlPlaneIntegrationTest {
                     }
                     """))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.accessToken").isNotEmpty())
-            .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+            .andExpect(header().exists("X-Trace-Id"))
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.traceId").isNotEmpty())
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
             .andReturn();
 
-        JsonNode regJson = objectMapper.readTree(regResult.getResponse().getContentAsString());
+        JsonNode regJson = objectMapper.readTree(regResult.getResponse().getContentAsString()).get("data");
         String token = regJson.get("accessToken").asString();
         String refreshToken = regJson.get("refreshToken").asString();
 
@@ -60,27 +72,36 @@ class ApexControlPlaneIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.accessToken").isNotEmpty());
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
 
         // 3. Verify 7 specialist agents were bootstrapped
         MvcResult agentsRes = mockMvc.perform(get("/api/v1/agents")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
             .andReturn();
-        JsonNode agentsJson = objectMapper.readTree(agentsRes.getResponse().getContentAsString());
+        JsonNode agentsJson = objectMapper.readTree(agentsRes.getResponse().getContentAsString()).get("data");
         assertThat(agentsJson.size()).isEqualTo(7);
 
-        // 4. Fetch default workflow & start flagship execution with Idempotency-Key
-        MvcResult wfRes = mockMvc.perform(get("/api/v1/workflows")
+        // 4. Fetch default workflow (paginated) & start flagship execution with Idempotency-Key
+        MvcResult wfRes = mockMvc.perform(get("/api/v1/workflows?page=0&size=10")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.page").value(0))
+            .andExpect(jsonPath("$.data.size").value(10))
+            .andExpect(jsonPath("$.data.totalElements").value(1))
             .andReturn();
-        String workflowId = objectMapper.readTree(wfRes.getResponse().getContentAsString()).get(0).get("id").asString();
+        String workflowId = objectMapper.readTree(wfRes.getResponse().getContentAsString())
+            .get("data").get("items").get(0).get("id").asString();
 
         String execBody = objectMapper.writeValueAsString(Map.of(
             "workflowId", workflowId,
@@ -93,8 +114,10 @@ class ApexControlPlaneIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(execBody))
             .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.success").value(true))
             .andReturn();
-        String executionId = objectMapper.readTree(exec1.getResponse().getContentAsString()).get("id").asString();
+        String executionId = objectMapper.readTree(exec1.getResponse().getContentAsString())
+            .get("data").get("id").asString();
 
         // Duplicate Idempotency-Key must return exact same execution (zero duplicate runs)
         MvcResult exec2 = mockMvc.perform(post("/api/v1/executions")
@@ -104,14 +127,15 @@ class ApexControlPlaneIntegrationTest {
                 .content(execBody))
             .andExpect(status().isCreated())
             .andReturn();
-        assertThat(objectMapper.readTree(exec2.getResponse().getContentAsString()).get("id").asString())
+        assertThat(objectMapper.readTree(exec2.getResponse().getContentAsString()).get("data").get("id").asString())
             .isEqualTo(executionId);
 
         // 5. Reject unsigned internal events
         mockMvc.perform(post("/api/v1/internal/events")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"execution_id\":\"" + executionId + "\",\"event_type\":\"STAGE_UPDATE\"}"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.success").value(false));
 
         // 6. Accept HMAC-signed AI Engine events (token usage, test result, security finding, approval request)
         sendSignedEvent(Map.of(
@@ -151,8 +175,10 @@ class ApexControlPlaneIntegrationTest {
         MvcResult approvalsRes = mockMvc.perform(get("/api/v1/approvals?status=PENDING")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
             .andReturn();
-        JsonNode approvals = objectMapper.readTree(approvalsRes.getResponse().getContentAsString());
+        JsonNode approvals = objectMapper.readTree(approvalsRes.getResponse().getContentAsString())
+            .get("data").get("items");
         assertThat(approvals.size()).isEqualTo(1);
         String approvalId = approvals.get(0).get("id").asString();
 
@@ -161,20 +187,59 @@ class ApexControlPlaneIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"decision\":\"APPROVED\",\"comment\":\"Reviewed diff and JUnit results — LGTM.\"}"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("APPROVED"));
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.status").value("APPROVED"));
 
         // 8. Verify real overview analytics & audit trail reflect every persisted action
         mockMvc.perform(get("/api/v1/analytics/overview")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.totalExecutions").value(1))
-            .andExpect(jsonPath("$.totalTokensUsed").value(1850))
-            .andExpect(jsonPath("$.awaitingApprovalCount").value(0));
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.totalExecutions").value(1))
+            .andExpect(jsonPath("$.data.totalTokensUsed").value(1850))
+            .andExpect(jsonPath("$.data.awaitingApprovalCount").value(0));
 
         mockMvc.perform(get("/api/v1/audit-logs")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].action").isNotEmpty());
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.items[0].action").isNotEmpty());
+
+        // 9. Verify Repository DTO never exposes encrypted credential payload and supports credential deletion
+        MvcResult projRes = mockMvc.perform(get("/api/v1/projects")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andReturn();
+        String projectId = objectMapper.readTree(projRes.getResponse().getContentAsString())
+            .get("data").get("items").get(0).get("id").asString();
+
+        MvcResult repoRes = mockMvc.perform(post("/api/v1/repositories")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "projectId", projectId,
+                    "provider", "GITHUB",
+                    "owner", "nischay237",
+                    "name", "apex-ai",
+                    "cloneUrl", "https://github.com/nischay237/apex-ai.git",
+                    "accessToken", "ghp_super_secret_token_never_leak_12345"
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.hasStoredCredential").value(true))
+            .andReturn();
+        String repoJsonStr = repoRes.getResponse().getContentAsString();
+        assertThat(repoJsonStr).doesNotContain("encryptedCredentialRef");
+        assertThat(repoJsonStr).doesNotContain("ghp_super_secret");
+        String repoId = objectMapper.readTree(repoJsonStr).get("data").get("id").asString();
+
+        mockMvc.perform(delete("/api/v1/repositories/" + repoId + "/credential")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/repositories")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[0].hasStoredCredential").value(false));
     }
 
     private void sendSignedEvent(Map<String, Object> payload) throws Exception {

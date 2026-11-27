@@ -1,5 +1,6 @@
 package com.apexai.platform.config;
 
+import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.HmacSigner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +16,8 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * Authenticated HTTP client for dispatching signed commands to the Python AI Execution Plane.
+ * Authenticated HTTP client with configurable timeouts and correlation-ID propagation
+ * for Control Plane <-> AI Execution Plane internal communication.
  */
 @Component
 public class AiEngineClient {
@@ -29,9 +31,12 @@ public class AiEngineClient {
 
     public AiEngineClient(ApexProperties properties, HmacSigner hmacSigner, ObjectMapper objectMapper) {
         this.baseUrl = properties.aiEngineUrl() == null ? "" : properties.aiEngineUrl().trim();
+        ApexProperties.TimeoutProperties timeouts = properties.timeouts() != null
+            ? properties.timeouts()
+            : new ApexProperties.TimeoutProperties(2000, 5000);
         SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
-        rf.setConnectTimeout(Duration.ofSeconds(2));
-        rf.setReadTimeout(Duration.ofSeconds(5));
+        rf.setConnectTimeout(Duration.ofMillis(timeouts.connectTimeoutMs()));
+        rf.setReadTimeout(Duration.ofMillis(timeouts.readTimeoutMs()));
         this.restClient = RestClient.builder()
             .baseUrl(this.baseUrl.isEmpty() ? "http://localhost:8000" : this.baseUrl)
             .requestFactory(rf)
@@ -64,6 +69,7 @@ public class AiEngineClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Apex-Timestamp", timestamp)
                 .header("X-Apex-Signature", signature)
+                .header(CorrelationIdFilter.TRACE_HEADER, ApiResponse.currentTraceId())
                 .body(body)
                 .retrieve()
                 .toBodilessEntity();
@@ -75,6 +81,9 @@ public class AiEngineClient {
     }
 
     public String postSignedForString(String path, Map<String, Object> payload) {
+        if (baseUrl.isEmpty()) {
+            return "{\"citations\":[]}";
+        }
         String body = objectMapper.writeValueAsString(payload);
         String timestamp = String.valueOf(Instant.now().getEpochSecond());
         String signature = hmacSigner.sign(timestamp, body);
@@ -84,12 +93,16 @@ public class AiEngineClient {
             .contentType(MediaType.APPLICATION_JSON)
             .header("X-Apex-Timestamp", timestamp)
             .header("X-Apex-Signature", signature)
+            .header(CorrelationIdFilter.TRACE_HEADER, ApiResponse.currentTraceId())
             .body(body)
             .retrieve()
             .body(String.class);
     }
 
     public boolean isHealthy() {
+        if (baseUrl.isEmpty()) {
+            return false;
+        }
         try {
             String response = restClient.get().uri("/health").retrieve().body(String.class);
             return response != null && response.contains("ok");
