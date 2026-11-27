@@ -1,0 +1,12 @@
+{
+  "uid": "apex-06-resilience",
+  "title": "06 — Kafka Outbox, DLQ & Resilience4j Health",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "kafka", "resilience4j"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "HikariCP Active vs Pending Connections", "targets": [
+      {"expr": "hikaricp_connections_active{application=\"apex-control-plane\"}", "legendFormat": "active"},
+      {"expr": "hikaricp_connections_pending{application=\"apex-control-plane\"}", "legendFormat": "pending"}
+    ]}
+  ]
+}

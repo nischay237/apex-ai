@@ -1,0 +1,15 @@
+{
+  "uid": "apex-01-api-slo",
+  "title": "01 — APEX Control Plane API & SLOs",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "control-plane", "slo"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "HTTP Request Rate (RPS)", "targets": [{"expr": "sum(rate(http_server_requests_seconds_count{application=\"apex-control-plane\"}[1m]))"}]},
+    {"id": 2, "type": "timeseries", "title": "API Latency p50 / p95 / p99", "targets": [
+      {"expr": "histogram_quantile(0.50, sum(rate(http_server_requests_seconds_bucket{application=\"apex-control-plane\"}[5m])) by (le))", "legendFormat": "p50"},
+      {"expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{application=\"apex-control-plane\"}[5m])) by (le))", "legendFormat": "p95"},
+      {"expr": "histogram_quantile(0.99, sum(rate(http_server_requests_seconds_bucket{application=\"apex-control-plane\"}[5m])) by (le))", "legendFormat": "p99"}
+    ]},
+    {"id": 3, "type": "stat", "title": "5xx Error Ratio (%)", "targets": [{"expr": "100 * sum(rate(http_server_requests_seconds_count{application=\"apex-control-plane\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{application=\"apex-control-plane\"}[5m])), 1)"}]}
+  ]
+}

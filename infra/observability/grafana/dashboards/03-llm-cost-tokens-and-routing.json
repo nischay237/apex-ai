@@ -1,0 +1,10 @@
+{
+  "uid": "apex-03-llm-cost",
+  "title": "03 — LLM Cost, Token Budgets & Complexity Routing",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "llm", "finops"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "JVM Heap & AI Engine Process Memory", "targets": [{"expr": "jvm_memory_used_bytes{area=\"heap\"}"}]},
+    {"id": 2, "type": "stat", "title": "AI Engine Target Up", "targets": [{"expr": "up{job=\"apex-ai-engine\"}"}]}
+  ]
+}

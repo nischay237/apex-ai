@@ -1,0 +1,9 @@
+{
+  "uid": "apex-04-rag",
+  "title": "04 — Hybrid RAG Retrieval Quality & Latency",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "rag", "pgvector"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "RAG Search Endpoint Latency p95", "targets": [{"expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{uri=~\".*/search\"}[5m])) by (le))"}]}
+  ]
+}

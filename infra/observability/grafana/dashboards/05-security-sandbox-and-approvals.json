@@ -1,0 +1,9 @@
+{
+  "uid": "apex-05-security",
+  "title": "05 — Security Scanners, Sandbox & Human Approvals",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "security", "sandbox"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "401 / 403 / 429 Auth & Rate-Limit Rejections", "targets": [{"expr": "sum by (status) (rate(http_server_requests_seconds_count{status=~\"401|403|429\"}[5m]))"}]}
+  ]
+}

@@ -32,6 +32,7 @@ public class HealthController {
         body.put("status", "UP");
         body.put("database", checkDatabase() ? "UP" : "DOWN");
         body.put("aiEngineReachable", aiEngineClient.isHealthy());
+        body.put("resilience", aiEngineClient.resilienceSnapshot());
         body.put("timestamp", Instant.now().toString());
         return ApiResponse.ok(body);
     }

@@ -1,0 +1,10 @@
+{
+  "uid": "apex-02-agents",
+  "title": "02 — Multi-Agent Orchestration & LangGraph Workflows",
+  "schemaVersion": 39,
+  "tags": ["apex-ai", "agents", "langgraph"],
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Workflow Executions Started / min", "targets": [{"expr": "rate(apex_ai_workflow_starts_total[5m]) * 60"}]},
+    {"id": 2, "type": "timeseries", "title": "Human Approval Resumes / min", "targets": [{"expr": "rate(apex_ai_approval_resumes_total[5m]) * 60"}]}
+  ]
+}

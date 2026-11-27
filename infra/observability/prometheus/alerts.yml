@@ -1,0 +1,47 @@
+groups:
+  - name: apex_ai_slo_alerts
+    interval: 30s
+    rules:
+      - alert: ApexControlPlaneHighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="apex-control-plane",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{application="apex-control-plane"}[5m])), 1) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          service: apex-control-plane
+        annotations:
+          summary: "Control Plane 5xx error rate exceeds 1% SLO budget"
+          description: "5xx error rate has exceeded 1% over 5 minutes; investigate logs by correlationId and correlate recent deployments."
+
+      - alert: ApexControlPlaneHighP95Latency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{application="apex-control-plane"}[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: apex-control-plane
+        annotations:
+          summary: "Control Plane API p95 latency > 500ms"
+          description: "p95 latency crossed 500ms SLO threshold; check PostgreSQL HikariCP pool and slow queries."
+
+      - alert: ApexHikariPoolExhaustion
+        expr: hikaricp_connections_pending{application="apex-control-plane"} > 5
+        for: 2m
+        labels:
+          severity: critical
+          service: apex-control-plane
+        annotations:
+          summary: "PostgreSQL HikariCP connection pool saturated"
+          description: "More than 5 threads waiting for PostgreSQL connections; follow HikariCP runbook."
+
+      - alert: ApexAiEngineWorkflowErrorSpike
+        expr: increase(apex_ai_workflow_starts_total[15m]) > 0 and up{job="apex-ai-engine"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: apex-ai-engine
+        annotations:
+          summary: "AI Execution Plane unreachable while workflows active"
+          description: "Check Resilience4j circuit breaker state and AI Engine container health."
