@@ -1,0 +1,43 @@
+{
+  "uid": "apex-ai-overview",
+  "title": "APEX AI — Autonomous SWE Operations Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Workflow Execution Rate",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "sum(rate(apex_workflow_executions_total[5m]))" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Approval Gate Latency (p95)",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(apex_approval_wait_seconds_bucket[15m])) by (le))" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "LLM Token Burn & Retry Counts",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        { "expr": "sum(rate(apex_llm_tokens_total[5m])) by (model_provider)" },
+        { "expr": "sum(rate(apex_agent_retries_total[5m])) by (stage)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Security Blocking Findings & Evaluation Pass Rate",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        { "expr": "sum(apex_security_findings_total{severity=\"CRITICAL\"})" },
+        { "expr": "avg(apex_eval_score_ratio)" }
+      ]
+    }
+  ]
+}

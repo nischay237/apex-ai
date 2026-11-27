@@ -1,0 +1,47 @@
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+
+# Java / Maven
+backend/target/
+backend/.mvn/timing.properties
+*.jar
+*.war
+*.class
+hs_err_pid*
+
+# Python / Virtualenvs / Tests
+ai-engine/.venv/
+ai-engine/venv/
+ai-engine/__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend / Node / Playwright
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+*.log
+npm-debug.log*
+
+# Sandbox & Temporary Workspaces
+/tmp/apex-workspaces/
+.apex-workspaces/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

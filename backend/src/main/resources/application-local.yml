@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:apex_local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+apex:
+  ai-engine-url: ${APEX_AI_ENGINE_URL:http://127.0.0.1:8000}
+  internal-service-secret: apex-local-dev-hmac-secret-32bytes-minimum
+  jwt:
+    signing-secret: apex-local-dev-jwt-signing-secret-must-be-32-bytes-min
+  encryption:
+    key: apex-dev-aes-256-gcm-key-32bytes!
+  kafka:
+    enabled: false
+  rate-limit:
+    requests-per-minute: 600

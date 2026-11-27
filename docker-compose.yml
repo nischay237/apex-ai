@@ -1,0 +1,278 @@
+name: apex-ai
+
+services:
+  # ---------------------------------------------------------------------------
+  # Core Data & Messaging Infrastructure
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: apex-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-apex_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-apex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apex_local_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - apex_pgdata:/var/lib/postgresql/data
+      - ./infra/docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-apex} -d ${POSTGRES_DB:-apex_ai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: apex-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - apex_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka-native:3.8.0
+    container_name: apex-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: "ApexAiKafkaKraftCluster01"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # APEX AI Application Services
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: apex-backend
+    ports:
+      - "${APEX_BACKEND_PORT:-8080}:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-apex_ai}?currentSchema=apex
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-apex}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-apex_local_dev_password}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      APEX_AI_ENGINE_URL: http://ai-engine:8000
+      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:-apex-dev-internal-hmac-secret-change-me}
+      APEX_JWT_SIGNING_SECRET: ${APEX_JWT_SIGNING_SECRET:-apex-dev-jwt-signing-secret-must-be-32-bytes-minimum}
+      APEX_CREDENTIAL_ENCRYPTION_KEY: ${APEX_CREDENTIAL_ENCRYPTION_KEY:-apex-dev-aes-256-gcm-key-32bytes!}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex_internal
+      - apex_edge
+    restart: unless-stopped
+
+  ai-engine:
+    build:
+      context: ./ai-engine
+      dockerfile: Dockerfile
+    container_name: apex-ai-engine
+    ports:
+      - "${APEX_AI_ENGINE_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:-apex_local_dev_password}@postgres:5432/${POSTGRES_DB:-apex_ai}
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CONTROL_PLANE_URL: http://backend:8080
+      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:-apex-dev-internal-hmac-secret-change-me}
+      APEX_DEFAULT_LLM_PROVIDER: ${APEX_DEFAULT_LLM_PROVIDER:-openai}
+      APEX_DEFAULT_MODEL: ${APEX_DEFAULT_MODEL:-gpt-4.1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - apex_workspaces:/tmp/apex-workspaces
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: apex-frontend
+    ports:
+      - "${APEX_FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - backend
+    networks:
+      - apex_edge
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Observability Stack (--profile observability)
+  # ---------------------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    profiles: ["observability"]
+    container_name: apex-otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./infra/observability/otel/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["observability"]
+    container_name: apex-prometheus
+    volumes:
+      - ./infra/observability/grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["observability"]
+    container_name: apex-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-apex_grafana_dev}
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - apex_internal
+      - apex_edge
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    profiles: ["observability"]
+    container_name: apex-clickhouse
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_dev_pass}
+    volumes:
+      - apex_clickhouse:/var/lib/clickhouse
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    profiles: ["observability"]
+    container_name: apex-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_dev_password}
+    volumes:
+      - apex_minio:/data
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  langfuse-web:
+    image: langfuse/langfuse:3
+    profiles: ["observability"]
+    container_name: apex-langfuse-web
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:-apex_local_dev_password}@postgres:5432/${POSTGRES_DB:-apex_ai}
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-apex-langfuse-nextauth-dev-secret-32}
+      SALT: ${LANGFUSE_SALT:-apex-langfuse-salt-dev-secret-32}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_dev_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio_dev_password}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_started
+      minio:
+        condition: service_started
+    networks:
+      - apex_internal
+      - apex_edge
+    restart: unless-stopped
+
+networks:
+  apex_internal:
+    driver: bridge
+  apex_edge:
+    driver: bridge
+
+volumes:
+  apex_pgdata:
+  apex_redis:
+  apex_workspaces:
+  apex_clickhouse:
+  apex_minio:

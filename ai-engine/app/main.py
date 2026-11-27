@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from prometheus_client import Counter, generate_latest
+
+from app.core.auth import verify_signature
+from app.core.config import get_settings
+from app.core.schemas import (
+    ApprovalResumeCommand,
+    RagIndexRequest,
+    RagSearchRequest,
+    SecurityScanApiRequest,
+    SreInvestigateRequest,
+    WorkflowStartCommand,
+)
+from app.evaluation.runner import run_benchmark_suite
+from app.graphs.engineering_workflow import ApexEngineeringWorkflowRunner
+from app.observability.telemetry import configure_observability
+from app.security.engine import SecurityScannerRunner
+
+settings = get_settings()
+app = FastAPI(
+    title="APEX AI — Execution Plane",
+    version="1.0.0",
+    description="Stateful LangGraph Multi-Agent Orchestrator, RAG, Reliability, Security & Sandbox Engine",
+)
+
+obs_status = configure_observability(app)
+workflow_runner = ApexEngineeringWorkflowRunner()
+scanner_runner = SecurityScannerRunner()
+
+WORKFLOW_STARTS = Counter("apex_ai_workflow_starts_total", "Total workflow executions started")
+APPROVAL_RESUMES = Counter("apex_ai_approval_resumes_total", "Total human approval resumes processed")
+
+
+async def _verify_internal_request(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> bytes:
+    raw = await request.body()
+    if not verify_signature(
+        settings.apex_internal_service_secret,
+        x_apex_timestamp,
+        x_apex_signature,
+        raw.decode("utf-8"),
+    ):
+        raise HTTPException(status_code=401, detail="Invalid or expired internal HMAC signature")
+    return raw
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    provider, model = workflow_runner.router.active_provider()
+    return {
+        "service": "apex-ai-engine",
+        "status": "ok",
+        "active_provider": provider,
+        "active_model": model,
+        "docker_sandbox_available": workflow_runner.sandbox.docker_available(),
+        "observability": obs_status,
+    }
+
+
+@app.get("/metrics")
+async def metrics() -> PlainTextResponse:
+    return PlainTextResponse(generate_latest().decode("utf-8"), media_type="text/plain")
+
+
+@app.get("/api/v1/mcp/tools")
+async def list_mcp_tools() -> dict[str, Any]:
+    return {"tools": workflow_runner.mcp.list_tools()}
+
+
+@app.post("/api/v1/workflows/execute", status_code=202)
+async def execute_workflow(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, str]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    cmd = WorkflowStartCommand.model_validate_json(raw)
+    WORKFLOW_STARTS.inc()
+    background_tasks.add_task(workflow_runner.start, cmd)
+    return {"status": "accepted", "execution_id": cmd.execution_id, "thread_id": cmd.thread_id}
+
+
+@app.post("/api/v1/workflows/{execution_id}/resume", status_code=202)
+async def resume_workflow(
+    execution_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, str]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    cmd = ApprovalResumeCommand.model_validate_json(raw)
+    APPROVAL_RESUMES.inc()
+    background_tasks.add_task(workflow_runner.resume, cmd)
+    return {"status": "resuming", "execution_id": execution_id, "decision": cmd.decision}
+
+
+@app.post("/api/v1/rag/index")
+async def rag_index(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    req = RagIndexRequest.model_validate_json(raw)
+    files = req.files or {
+        "README.md": f"# {req.full_name}\nBranch: {req.branch}\nClone URL: {req.clone_url}\n",
+    }
+    return workflow_runner.rag.index_repository(req.organization_id, req.repository_id, files, req.commit_sha)
+
+
+@app.post("/api/v1/rag/search")
+async def rag_search(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    req = RagSearchRequest.model_validate_json(raw)
+    citations = workflow_runner.rag.search(req.organization_id, req.repository_id, req.query, req.top_k)
+    return {"citations": [c.model_dump() for c in citations]}
+
+
+@app.post("/api/v1/security/scan")
+async def security_scan(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    req = SecurityScanApiRequest.model_validate_json(raw)
+    return scanner_runner.scan_files(req.files, prompt_text=req.prompt_text).model_dump()
+
+
+@app.post("/api/v1/sre/investigate")
+async def sre_investigate(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    req = SreInvestigateRequest.model_validate_json(raw)
+    res = workflow_runner.sre.investigate(
+        organization_id=req.organization_id,
+        deployment=None,
+        title=req.title,
+        description=req.description,
+        recent_logs=req.recent_logs,
+    )
+    return res.model_dump()
+
+
+@app.get("/api/v1/evaluations/benchmark")
+async def run_benchmark() -> dict[str, Any]:
+    return await asyncio.to_thread(run_benchmark_suite)

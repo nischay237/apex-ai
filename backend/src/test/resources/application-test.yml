@@ -1,0 +1,47 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:apex_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          enabled: false
+  tracing:
+    enabled: false
+
+otel:
+  sdk:
+    disabled: true
+
+apex:
+  ai-engine-url: ""
+  internal-service-secret: apex-test-internal-hmac-secret-32bytes
+  jwt:
+    issuer: https://apex-ai.test
+    signing-secret: apex-test-jwt-signing-secret-must-be-32-bytes-minimum
+    access-ttl-seconds: 900
+    refresh-ttl-seconds: 604800
+  encryption:
+    key: apex-test-aes-256-gcm-key-32byte
+  kafka:
+    enabled: false
+  rate-limit:
+    requests-per-minute: 1000

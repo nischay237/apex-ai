@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apex-ai-engine"
+version = "1.0.0"
+description = "APEX AI — Stateful Multi-Agent Software Engineering & Operations Engine"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "httpx>=0.27.0",
+    "langgraph>=1.0.0",
+    "openai>=1.55.0",
+    "prometheus-client>=0.21.0",
+]
+
+[project.optional-dependencies]
+full = [
+    "pydantic-ai>=1.0.0",
+    "langgraph-checkpoint-postgres>=2.0.0",
+    "mcp>=1.2.0",
+    "llama-index-core>=0.12.0",
+    "llama-index-vector-stores-postgres>=0.3.0",
+    "langfuse>=3.0.0",
+    "opentelemetry-sdk>=1.28.0",
+    "opentelemetry-instrumentation-fastapi>=0.49b0",
+    "opentelemetry-exporter-otlp>=1.28.0",
+    "deepeval>=2.0.0",
+    "psycopg[binary]>=3.2.0",
+    "redis>=5.2.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "bandit>=1.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

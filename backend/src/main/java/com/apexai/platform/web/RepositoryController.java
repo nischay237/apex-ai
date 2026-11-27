@@ -1,0 +1,156 @@
+package com.apexai.platform.web;
+
+import com.apexai.platform.common.ApiExceptions;
+import com.apexai.platform.common.CryptoService;
+import com.apexai.platform.common.OrgRole;
+import com.apexai.platform.config.AiEngineClient;
+import com.apexai.platform.config.CurrentUser;
+import com.apexai.platform.config.JwtService;
+import com.apexai.platform.domain.entity.RepositoryEntity;
+import com.apexai.platform.domain.repo.ProjectRepository;
+import com.apexai.platform.domain.repo.RepositoryJpaRepository;
+import com.apexai.platform.service.AuditService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/repositories")
+public class RepositoryController {
+
+    private final RepositoryJpaRepository repoRepository;
+    private final ProjectRepository projectRepository;
+    private final JwtService jwtService;
+    private final CryptoService cryptoService;
+    private final AiEngineClient aiEngineClient;
+    private final AuditService auditService;
+
+    public RepositoryController(
+        RepositoryJpaRepository repoRepository,
+        ProjectRepository projectRepository,
+        JwtService jwtService,
+        CryptoService cryptoService,
+        AiEngineClient aiEngineClient,
+        AuditService auditService
+    ) {
+        this.repoRepository = repoRepository;
+        this.projectRepository = projectRepository;
+        this.jwtService = jwtService;
+        this.cryptoService = cryptoService;
+        this.aiEngineClient = aiEngineClient;
+        this.auditService = auditService;
+    }
+
+    public record ConnectRepoRequest(
+        @NotNull UUID projectId,
+        @NotBlank String owner,
+        @NotBlank String name,
+        String cloneUrl,
+        String defaultBranch,
+        String accessScope,
+        String accessToken
+    ) {}
+
+    public record SearchRagRequest(@NotBlank String query, Integer topK) {}
+
+    @GetMapping
+    public List<RepositoryEntity> list(@RequestParam(required = false) UUID projectId, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        List<RepositoryEntity> repos = projectId != null
+            ? repoRepository.findByProjectIdAndOrganizationIdOrderByCreatedAtDesc(projectId, user.organizationId())
+            : repoRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
+        repos.forEach(r -> r.setEncryptedCredentialRef(null));
+        return repos;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public RepositoryEntity connect(@Valid @RequestBody ConnectRepoRequest req, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ENGINEER);
+
+        projectRepository.findByIdAndOrganizationId(req.projectId(), user.organizationId())
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Project not found"));
+
+        String owner = req.owner().trim();
+        String name = req.name().trim();
+        String fullName = owner + "/" + name;
+
+        RepositoryEntity repo = new RepositoryEntity();
+        repo.setProjectId(req.projectId());
+        repo.setOrganizationId(user.organizationId());
+        repo.setOwner(owner);
+        repo.setName(name);
+        repo.setFullName(fullName);
+        repo.setCloneUrl((req.cloneUrl() == null || req.cloneUrl().isBlank())
+            ? "https://github.com/" + fullName + ".git"
+            : req.cloneUrl().trim());
+        repo.setDefaultBranch((req.defaultBranch() == null || req.defaultBranch().isBlank())
+            ? "main" : req.defaultBranch().trim());
+        repo.setAccessScope((req.accessScope() == null || req.accessScope().isBlank())
+            ? "PR_ONLY" : req.accessScope().trim().toUpperCase());
+        if (req.accessToken() != null && !req.accessToken().isBlank()) {
+            repo.setEncryptedCredentialRef(cryptoService.encrypt(req.accessToken().trim()));
+        }
+        repoRepository.save(repo);
+
+        auditService.record(
+            user.organizationId(), "USER", user.userId().toString(),
+            "REPOSITORY_CONNECT", "REPOSITORY", repo.getId().toString(),
+            "SUCCESS", Map.of("fullName", fullName, "accessScope", repo.getAccessScope()), null
+        );
+        repo.setEncryptedCredentialRef(null);
+        return repo;
+    }
+
+    @PostMapping("/{id}/index")
+    public Map<String, Object> triggerIndex(@PathVariable UUID id, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ENGINEER);
+
+        RepositoryEntity repo = repoRepository.findByIdAndOrganizationId(id, user.organizationId())
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Repository not found"));
+
+        boolean dispatched = aiEngineClient.postSigned("/api/v1/rag/index", Map.of(
+            "organization_id", user.organizationId().toString(),
+            "repository_id", repo.getId().toString(),
+            "full_name", repo.getFullName(),
+            "clone_url", repo.getCloneUrl(),
+            "branch", repo.getDefaultBranch()
+        ));
+
+        repo.setStatus(dispatched ? "INDEXED" : "PENDING_INDEX");
+        repo.setLastIndexedAt(Instant.now());
+        repo.setUpdatedAt(Instant.now());
+        repoRepository.save(repo);
+
+        auditService.record(
+            user.organizationId(), "USER", user.userId().toString(),
+            "REPOSITORY_INDEX", "REPOSITORY", repo.getId().toString(),
+            "SUCCESS", Map.of("dispatchedToAiEngine", dispatched), null
+        );
+        return Map.of("repositoryId", repo.getId(), "status", repo.getStatus(), "dispatched", dispatched);
+    }
+
+    @PostMapping("/{id}/search")
+    public String searchRag(@PathVariable UUID id, @Valid @RequestBody SearchRagRequest req, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        RepositoryEntity repo = repoRepository.findByIdAndOrganizationId(id, user.organizationId())
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Repository not found"));
+
+        return aiEngineClient.postSignedForString("/api/v1/rag/search", Map.of(
+            "organization_id", user.organizationId().toString(),
+            "repository_id", repo.getId().toString(),
+            "query", req.query(),
+            "top_k", req.topK() != null ? req.topK() : 6
+        ));
+    }
+}

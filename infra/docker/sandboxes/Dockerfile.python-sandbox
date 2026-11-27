@@ -1,0 +1,14 @@
+# Isolated Non-Root Python 3.13 Sandbox for Untrusted Generated Code
+FROM python:3.13-slim
+
+RUN groupadd -g 10001 apexsandbox && \
+    useradd -u 10001 -g 10001 -m apexsandbox && \
+    pip install --no-cache-dir pytest pytest-cov pytest-asyncio httpx && \
+    mkdir -p /workspace && chown -R 10001:10001 /workspace
+
+WORKDIR /workspace
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+USER 10001:10001
+
+ENTRYPOINT ["/bin/sh", "-c"]
