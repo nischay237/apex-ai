@@ -120,6 +120,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CONTROL_PLANE_URL: http://backend:8080
       APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:?Set APEX_INTERNAL_SERVICE_SECRET in .env}
+      SANDBOX_ORCHESTRATOR_URL: http://sandbox-orchestrator:8090
+      SANDBOX_ORCHESTRATOR_SECRET: ${SANDBOX_ORCHESTRATOR_SECRET:?Set SANDBOX_ORCHESTRATOR_SECRET in .env}
       APEX_DEFAULT_LLM_PROVIDER: ${APEX_DEFAULT_LLM_PROVIDER:-openai}
       APEX_DEFAULT_MODEL: ${APEX_DEFAULT_MODEL:-gpt-4.1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -131,7 +133,6 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - apex_workspaces:/tmp/apex-workspaces
     depends_on:
       postgres:
@@ -140,6 +141,25 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      sandbox-orchestrator:
+        condition: service_started
+    networks:
+      - apex_internal
+    restart: unless-stopped
+
+  # Dedicated zero-trust sandbox orchestrator (AI Engine NEVER gets Docker socket access)
+  sandbox-orchestrator:
+    build:
+      context: ./sandbox-orchestrator
+      dockerfile: Dockerfile
+    container_name: apex-sandbox-orchestrator
+    environment:
+      APEX_ENV: ${APEX_ENV:-development}
+      SANDBOX_ORCHESTRATOR_SECRET: ${SANDBOX_ORCHESTRATOR_SECRET:?Set SANDBOX_ORCHESTRATOR_SECRET in .env}
+      SANDBOX_SECCOMP_PROFILE: /etc/apex/seccomp-sandbox.json
+    volumes:
+      - ./infra/docker/sandboxes/seccomp-sandbox.json:/etc/apex/seccomp-sandbox.json:ro
+      - ${SANDBOX_DOCKER_SOCK_PATH:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       - apex_internal
     restart: unless-stopped
