@@ -8,9 +8,12 @@ import com.apexai.platform.config.AiEngineClient;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
 import com.apexai.platform.domain.entity.ApprovalEntity;
+import com.apexai.platform.domain.entity.DeadLetterEventEntity;
 import com.apexai.platform.domain.entity.DeploymentRecordEntity;
 import com.apexai.platform.domain.entity.IncidentEntity;
+import com.apexai.platform.domain.entity.OutboxEventEntity;
 import com.apexai.platform.domain.repo.ApprovalRepository;
+import com.apexai.platform.domain.repo.DeadLetterEventRepository;
 import com.apexai.platform.domain.repo.DeploymentRecordRepository;
 import com.apexai.platform.domain.repo.IncidentRepository;
 import com.apexai.platform.domain.repo.ProjectRepository;
@@ -18,10 +21,12 @@ import com.apexai.platform.dto.PlatformDtos.DeploymentDto;
 import com.apexai.platform.dto.PlatformDtos.IncidentDto;
 import com.apexai.platform.mapper.PlatformDtoMapper;
 import com.apexai.platform.service.AuditService;
+import com.apexai.platform.service.OutboxRelayService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -43,6 +48,8 @@ public class OperationsController {
     private final JwtService jwtService;
     private final AuditService auditService;
     private final PlatformDtoMapper mapper;
+    private final DeadLetterEventRepository dlqRepository;
+    private final OutboxRelayService outboxRelayService;
 
     public OperationsController(
         DeploymentRecordRepository deploymentRepository,
@@ -52,7 +59,9 @@ public class OperationsController {
         AiEngineClient aiEngineClient,
         JwtService jwtService,
         AuditService auditService,
-        PlatformDtoMapper mapper
+        PlatformDtoMapper mapper,
+        DeadLetterEventRepository dlqRepository,
+        OutboxRelayService outboxRelayService
     ) {
         this.deploymentRepository = deploymentRepository;
         this.incidentRepository = incidentRepository;
@@ -62,6 +71,8 @@ public class OperationsController {
         this.jwtService = jwtService;
         this.auditService = auditService;
         this.mapper = mapper;
+        this.dlqRepository = dlqRepository;
+        this.outboxRelayService = outboxRelayService;
     }
 
     public record CreateIncidentRequest(
@@ -221,5 +232,44 @@ public class OperationsController {
             "SUCCESS", Map.of("title", inc.getTitle()), ApiResponse.currentTraceId()
         );
         return ApiResponse.ok(mapper.toDto(inc));
+    }
+
+    @GetMapping("/operations/dlq")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    @Transactional(readOnly = true)
+    public ApiResponse<List<Map<String, Object>>> listDeadLetterEvents(Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ADMIN);
+        List<Map<String, Object>> items = dlqRepository.findTop100ByOrderByCreatedAtDesc().stream()
+            .map(d -> Map.<String, Object>of(
+                "id", d.getId(),
+                "topic", d.getTopic(),
+                "aggregateKey", d.getAggregateKey(),
+                "failureReason", d.getFailureReason(),
+                "retryCount", d.getRetryCount(),
+                "replayedAt", d.getReplayedAt() != null ? d.getReplayedAt().toString() : "",
+                "createdAt", d.getCreatedAt().toString()
+            ))
+            .toList();
+        return ApiResponse.ok(items);
+    }
+
+    @PostMapping("/operations/dlq/{id}/replay")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ApiResponse<Map<String, Object>> replayDeadLetter(@PathVariable UUID id, Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ADMIN);
+        OutboxEventEntity replayed = outboxRelayService.replayDeadLetter(id);
+        auditService.record(
+            user.organizationId(), "USER", user.userId().toString(),
+            "DLQ_EVENT_REPLAY", "DEAD_LETTER_EVENT", id.toString(),
+            "SUCCESS", Map.of("newOutboxId", replayed.getId().toString(), "topic", replayed.getTopic()),
+            ApiResponse.currentTraceId()
+        );
+        return ApiResponse.ok(Map.of(
+            "replayedOutboxId", replayed.getId(),
+            "topic", replayed.getTopic(),
+            "status", replayed.getStatus()
+        ));
     }
 }

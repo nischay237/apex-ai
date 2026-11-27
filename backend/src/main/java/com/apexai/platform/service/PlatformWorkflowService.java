@@ -32,6 +32,7 @@ public class PlatformWorkflowService {
     private final TokenUsageRepository tokenUsageRepository;
     private final CostRecordRepository costRecordRepository;
     private final OutboxEventRepository outboxRepository;
+    private final ProcessedEventRepository processedEventRepository;
     private final RepositoryJpaRepository repositoryJpaRepository;
     private final AiEngineClient aiEngineClient;
     private final ExecutionStreamService streamService;
@@ -55,6 +56,7 @@ public class PlatformWorkflowService {
         TokenUsageRepository tokenUsageRepository,
         CostRecordRepository costRecordRepository,
         OutboxEventRepository outboxRepository,
+        ProcessedEventRepository processedEventRepository,
         RepositoryJpaRepository repositoryJpaRepository,
         AiEngineClient aiEngineClient,
         ExecutionStreamService streamService,
@@ -77,6 +79,7 @@ public class PlatformWorkflowService {
         this.tokenUsageRepository = tokenUsageRepository;
         this.costRecordRepository = costRecordRepository;
         this.outboxRepository = outboxRepository;
+        this.processedEventRepository = processedEventRepository;
         this.repositoryJpaRepository = repositoryJpaRepository;
         this.aiEngineClient = aiEngineClient;
         this.streamService = streamService;
@@ -147,10 +150,18 @@ public class PlatformWorkflowService {
         commandPayload.put("budget_usd", exec.getBudgetUsd().doubleValue());
         commandPayload.put("token_budget", exec.getTokenBudget());
 
+        EventEnvelope envelope = EventEnvelope.v1(
+            "WORKFLOW_EXECUTION_START",
+            exec.getId().toString(),
+            exec.getTraceId(),
+            commandPayload
+        );
         OutboxEventEntity outbox = new OutboxEventEntity();
         outbox.setTopic("apex.workflow.commands");
         outbox.setAggregateKey(exec.getId().toString());
-        outbox.setPayloadJson(writeJson(commandPayload));
+        outbox.setSchemaVersion(envelope.schemaVersion());
+        outbox.setTraceId(exec.getTraceId());
+        outbox.setPayloadJson(writeJson(envelope));
         outboxRepository.save(outbox);
 
         auditService.record(
@@ -168,11 +179,19 @@ public class PlatformWorkflowService {
 
     @Transactional
     public void ingestInternalEvent(Map<String, Object> event) {
+        String eventId = asString(event.get("event_id"));
+        String eventType = String.valueOf(event.get("event_type"));
+        if (eventId != null && !eventId.isBlank()) {
+            if (processedEventRepository.existsById(eventId)) {
+                return; // Idempotent deduplication: duplicate delivery safely skipped
+            }
+            processedEventRepository.save(new ProcessedEventEntity(eventId, "control-plane-ingest", eventType));
+        }
+
         UUID executionId = UUID.fromString(String.valueOf(event.get("execution_id")));
         WorkflowExecutionEntity exec = executionRepository.findById(executionId)
             .orElseThrow(() -> new ApiExceptions.NotFoundException("Execution not found: " + executionId));
 
-        String eventType = String.valueOf(event.get("event_type"));
         exec.setUpdatedAt(Instant.now());
 
         switch (eventType) {
