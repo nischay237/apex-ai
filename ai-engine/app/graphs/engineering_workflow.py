@@ -41,6 +41,7 @@ from app.core.schemas import (
 )
 from app.graphs.checkpointer import DurableSqliteCheckpointer
 from app.mcp.gateway import ApexMcpGateway, McpToolSpec
+from app.observability.telemetry import build_langgraph_callbacks
 from app.rag.engine import HybridRagEngine
 from app.reliability.engine import ExecutionBudget, ReliabilityEngine
 from app.sandbox.runner import DockerSandboxRunner
@@ -247,11 +248,24 @@ class ApexEngineeringWorkflowRunner:
             "total_cost_usd": 0.0,
             "started_monotonic": time.monotonic(),
         }
-        config = {"configurable": {"thread_id": cmd.thread_id}}
+        callbacks = build_langgraph_callbacks(cmd.trace_id, cmd.execution_id, cmd.organization_id)
+        config: dict[str, Any] = {
+            "configurable": {"thread_id": cmd.thread_id},
+            "metadata": {
+                "trace_id": cmd.trace_id,
+                "execution_id": cmd.execution_id,
+                "organization_id": cmd.organization_id,
+            },
+        }
+        if callbacks:
+            config["callbacks"] = callbacks
         return await self.graph.ainvoke(initial, config=config)
 
     async def resume(self, cmd: ApprovalResumeCommand) -> dict[str, Any]:
-        config = {"configurable": {"thread_id": cmd.thread_id}}
+        callbacks = build_langgraph_callbacks(cmd.execution_id, cmd.execution_id, "resume")
+        config: dict[str, Any] = {"configurable": {"thread_id": cmd.thread_id}}
+        if callbacks:
+            config["callbacks"] = callbacks
         return await self.graph.ainvoke(
             Command(resume=cmd.model_dump()),
             config=config,

@@ -53,3 +53,20 @@ def mask_telemetry_payload(value: Any) -> Any:
     if isinstance(value, list):
         return [mask_telemetry_payload(v) for v in value]
     return value
+
+
+def build_langgraph_callbacks(trace_id: str, execution_id: str, organization_id: str) -> list[Any]:
+    """
+    Returns an initialized Langfuse LangChain/LangGraph CallbackHandler when Langfuse keys
+    are configured; returns an empty list gracefully when running offline/locally.
+    """
+    settings = get_settings()
+    if not (settings.langfuse_public_key and settings.langfuse_secret_key):
+        return []
+    try:
+        from langfuse.langchain import CallbackHandler  # type: ignore[import-not-found]
+
+        handler = CallbackHandler()
+        return [handler]
+    except Exception:
+        return []

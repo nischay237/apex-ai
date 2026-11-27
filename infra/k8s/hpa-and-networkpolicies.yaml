@@ -1,0 +1,80 @@
+# Phase 14 & 15: Production Kubernetes HorizontalPodAutoscalers, PodDisruptionBudgets, and Zero-Trust NetworkPolicies
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: apex-control-plane-hpa
+  namespace: apex-ai
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: apex-control-plane
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: apex-ai-engine-hpa
+  namespace: apex-ai
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: apex-ai-engine
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: apex-control-plane-pdb
+  namespace: apex-ai
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: apex-control-plane
+---
+# Zero-Trust NetworkPolicy: Sandbox Orchestrator accepts ONLY AI Engine traffic and denies all DB/metadata egress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: apex-sandbox-orchestrator-zero-trust
+  namespace: apex-ai
+spec:
+  podSelector:
+    matchLabels:
+      app: apex-sandbox-orchestrator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: apex-ai-engine
+      ports:
+        - protocol: TCP
+          port: 8090
+  egress: []
