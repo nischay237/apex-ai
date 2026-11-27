@@ -243,8 +243,8 @@ async def test_flagship_employee_api_end_to_end_with_self_heal_human_approval_an
 # ---------------------------------------------------------------------------
 def test_deterministic_security_and_prompt_injection_benchmark_achieves_perfect_f1() -> None:
     report = run_benchmark_suite()
-    assert report["total_cases"] == 10
-    assert report["passed_cases"] == 10
+    assert report["total_cases"] >= 100
+    assert report["passed_cases"] == report["total_cases"]
     assert report["precision"] == 1.0
     assert report["recall"] == 1.0
     assert report["f1"] == 1.0
