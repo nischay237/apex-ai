@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-apex_ai}
       POSTGRES_USER: ${POSTGRES_USER:-apex}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apex_local_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -80,16 +80,19 @@ services:
     ports:
       - "${APEX_BACKEND_PORT:-8080}:8080"
     environment:
+      APEX_ENV: ${APEX_ENV:-development}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-apex_ai}?currentSchema=apex
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-apex}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-apex_local_dev_password}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       APEX_AI_ENGINE_URL: http://ai-engine:8000
-      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:-apex-dev-internal-hmac-secret-change-me}
-      APEX_JWT_SIGNING_SECRET: ${APEX_JWT_SIGNING_SECRET:-apex-dev-jwt-signing-secret-must-be-32-bytes-minimum}
-      APEX_CREDENTIAL_ENCRYPTION_KEY: ${APEX_CREDENTIAL_ENCRYPTION_KEY:-apex-dev-aes-256-gcm-key-32bytes!}
+      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:?Set APEX_INTERNAL_SERVICE_SECRET in .env}
+      APEX_JWT_SIGNING_SECRET: ${APEX_JWT_SIGNING_SECRET:?Set APEX_JWT_SIGNING_SECRET in .env}
+      APEX_CREDENTIAL_ENCRYPTION_KEY: ${APEX_CREDENTIAL_ENCRYPTION_KEY:?Set APEX_CREDENTIAL_ENCRYPTION_KEY in .env}
+      APEX_CREDENTIAL_ENCRYPTION_KEY_VERSION: ${APEX_CREDENTIAL_ENCRYPTION_KEY_VERSION:-v1}
+      APEX_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: ${APEX_CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     depends_on:
       postgres:
@@ -111,11 +114,12 @@ services:
     ports:
       - "${APEX_AI_ENGINE_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:-apex_local_dev_password}@postgres:5432/${POSTGRES_DB:-apex_ai}
+      APEX_ENV: ${APEX_ENV:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-apex_ai}
       REDIS_URL: redis://redis:6379/0
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CONTROL_PLANE_URL: http://backend:8080
-      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:-apex-dev-internal-hmac-secret-change-me}
+      APEX_INTERNAL_SERVICE_SECRET: ${APEX_INTERNAL_SERVICE_SECRET:?Set APEX_INTERNAL_SERVICE_SECRET in .env}
       APEX_DEFAULT_LLM_PROVIDER: ${APEX_DEFAULT_LLM_PROVIDER:-openai}
       APEX_DEFAULT_MODEL: ${APEX_DEFAULT_MODEL:-gpt-4.1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -189,7 +193,7 @@ services:
     container_name: apex-grafana
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-apex_grafana_dev}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
     ports:
       - "3001:3000"
     volumes:
@@ -206,7 +210,7 @@ services:
     environment:
       CLICKHOUSE_DB: default
       CLICKHOUSE_USER: clickhouse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_dev_pass}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
     volumes:
       - apex_clickhouse:/var/lib/clickhouse
     networks:
@@ -220,7 +224,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_dev_password}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     volumes:
       - apex_minio:/data
     networks:
@@ -234,20 +238,20 @@ services:
     ports:
       - "3000:3000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:-apex_local_dev_password}@postgres:5432/${POSTGRES_DB:-apex_ai}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-apex}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-apex_ai}
       NEXTAUTH_URL: http://localhost:3000
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-apex-langfuse-nextauth-dev-secret-32}
-      SALT: ${LANGFUSE_SALT:-apex-langfuse-salt-dev-secret-32}
-      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?Set LANGFUSE_NEXTAUTH_SECRET in .env}
+      SALT: ${LANGFUSE_SALT:?Set LANGFUSE_SALT in .env}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?Set LANGFUSE_ENCRYPTION_KEY in .env}
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_USER: clickhouse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_dev_pass}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
       LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
       LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
-      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio_dev_password}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
       LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
       LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
     depends_on:

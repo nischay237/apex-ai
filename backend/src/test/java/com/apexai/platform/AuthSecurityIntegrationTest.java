@@ -283,6 +283,34 @@ class AuthSecurityIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"decision\":\"APPROVED\",\"comment\":\"Attempting self-approval\"}"))
             .andExpect(status().isForbidden());
+
+        // SSRF protection rejects cloud metadata & private cloneUrl via API
+        MvcResult projRes = mockMvc.perform(get("/api/v1/projects").header("Authorization", "Bearer " + ownerToken))
+            .andExpect(status().isOk()).andReturn();
+        String projectId = objectMapper.readTree(projRes.getResponse().getContentAsString())
+            .get("data").get("items").get(0).get("id").asString();
+
+        mockMvc.perform(post("/api/v1/repositories")
+                .header("Authorization", "Bearer " + ownerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "projectId", projectId,
+                    "owner", "attacker",
+                    "name", "metadata-probe",
+                    "cloneUrl", "http://169.254.169.254/latest/meta-data/"
+                ))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.success").value(false));
+
+        // Credential key rotation endpoint requires ADMIN+ and succeeds for OWNER
+        mockMvc.perform(post("/api/v1/repositories/credentials/rotate")
+                .header("Authorization", "Bearer " + devToken))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/repositories/credentials/rotate")
+                .header("Authorization", "Bearer " + ownerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.activeKeyVersion").value("v1"));
     }
 
     private String loginAndGetToken(String email, String password) throws Exception {

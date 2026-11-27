@@ -17,7 +17,7 @@ class ControlPlaneEventClient:
         settings = get_settings()
         raw_url = settings.control_plane_url if control_plane_url is None else control_plane_url
         self.base_url = raw_url.rstrip("/")
-        self.secret = secret if secret is not None else settings.apex_internal_service_secret
+        self.secret = secret if secret is not None else settings.effective_internal_secret()
         self.recorded_events: list[dict[str, Any]] = []
 
     async def emit(self, event: dict[str, Any]) -> bool:

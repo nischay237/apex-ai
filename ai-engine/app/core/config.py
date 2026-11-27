@@ -1,5 +1,17 @@
+from __future__ import annotations
+
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_RELAXED_ENVS = {"local", "dev", "development", "test"}
+_FORBIDDEN_PLACEHOLDERS = (
+    "change-me",
+    "replace-with",
+    "apex-dev-",
+    "apex-local-dev-",
+    "default-secret",
+    "password123",
+)
 
 
 class Settings(BaseSettings):
@@ -7,7 +19,9 @@ class Settings(BaseSettings):
 
     apex_env: str = "development"
     control_plane_url: str = "http://localhost:8080"
-    apex_internal_service_secret: str = "apex-dev-internal-hmac-secret-change-me"
+    apex_internal_service_secret: str = ""
+    sandbox_orchestrator_url: str = ""
+    sandbox_orchestrator_secret: str = ""
 
     database_url: str = ""
     redis_url: str = ""
@@ -43,6 +57,39 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_mask_sensitive_data: bool = True
+
+    def effective_internal_secret(self) -> str:
+        """Returns configured HMAC secret; falls back ONLY in explicit local/dev/test mode."""
+        if self.apex_internal_service_secret:
+            return self.apex_internal_service_secret
+        if self.apex_env.strip().lower() in _RELAXED_ENVS:
+            return "apex-local-ephemeral-dev-secret-do-not-use-in-prod"
+        return ""
+
+
+def validate_runtime_secrets(cfg: Settings) -> None:
+    """Fail-fast secret validator for staging and production deployments."""
+    env = cfg.apex_env.strip().lower()
+    if env in _RELAXED_ENVS:
+        return
+
+    violations: list[str] = []
+    secret = cfg.apex_internal_service_secret
+    if not secret:
+        violations.append("APEX_INTERNAL_SERVICE_SECRET must be set")
+    elif len(secret) < 32:
+        violations.append(f"APEX_INTERNAL_SERVICE_SECRET must be >= 32 chars (got {len(secret)})")
+    else:
+        lower = secret.lower()
+        for marker in _FORBIDDEN_PLACEHOLDERS:
+            if marker in lower:
+                violations.append(f"APEX_INTERNAL_SERVICE_SECRET contains forbidden placeholder '{marker}'")
+
+    if cfg.sandbox_orchestrator_url and len(cfg.sandbox_orchestrator_secret) < 32:
+        violations.append("SANDBOX_ORCHESTRATOR_SECRET must be >= 32 chars when SANDBOX_ORCHESTRATOR_URL is set")
+
+    if violations:
+        raise RuntimeError(f"APEX AI Engine secret validation failed ({env}): {'; '.join(violations)}")
 
 
 @lru_cache

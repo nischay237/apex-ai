@@ -263,7 +263,7 @@ def test_fastapi_endpoints_enforce_hmac_authentication() -> None:
     # Valid HMAC-signed call must succeed
     body = json.dumps({"files": {"dao.java": 'stmt.executeQuery("SELECT * FROM t WHERE id=" + id);'}})
     ts = str(int(time.time()))
-    sig = sign_payload(get_settings().apex_internal_service_secret, ts, body)
+    sig = sign_payload(get_settings().effective_internal_secret(), ts, body)
     signed = client.post(
         "/api/v1/security/scan",
         content=body,

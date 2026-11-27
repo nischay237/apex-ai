@@ -8,7 +8,7 @@ from fastapi.responses import PlainTextResponse
 from prometheus_client import Counter, generate_latest
 
 from app.core.auth import verify_signature
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_runtime_secrets
 from app.core.schemas import (
     ApprovalResumeCommand,
     RagIndexRequest,
@@ -23,6 +23,7 @@ from app.observability.telemetry import configure_observability
 from app.security.engine import SecurityScannerRunner
 
 settings = get_settings()
+validate_runtime_secrets(settings)
 app = FastAPI(
     title="APEX AI — Execution Plane",
     version="1.0.0",
@@ -44,7 +45,7 @@ async def _verify_internal_request(
 ) -> bytes:
     raw = await request.body()
     if not verify_signature(
-        settings.apex_internal_service_secret,
+        settings.effective_internal_secret(),
         x_apex_timestamp,
         x_apex_signature,
         raw.decode("utf-8"),

@@ -5,6 +5,7 @@ import com.apexai.platform.common.ApiResponse;
 import com.apexai.platform.common.CryptoService;
 import com.apexai.platform.common.OrgRole;
 import com.apexai.platform.common.PageResponse;
+import com.apexai.platform.common.SsrfUrlValidator;
 import com.apexai.platform.config.AiEngineClient;
 import com.apexai.platform.config.CurrentUser;
 import com.apexai.platform.config.JwtService;
@@ -18,6 +19,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -38,6 +40,7 @@ public class RepositoryController {
     private final AiEngineClient aiEngineClient;
     private final AuditService auditService;
     private final PlatformDtoMapper mapper;
+    private final SsrfUrlValidator ssrfUrlValidator;
 
     public RepositoryController(
         RepositoryJpaRepository repoRepository,
@@ -46,7 +49,8 @@ public class RepositoryController {
         CryptoService cryptoService,
         AiEngineClient aiEngineClient,
         AuditService auditService,
-        PlatformDtoMapper mapper
+        PlatformDtoMapper mapper,
+        SsrfUrlValidator ssrfUrlValidator
     ) {
         this.repoRepository = repoRepository;
         this.projectRepository = projectRepository;
@@ -55,6 +59,7 @@ public class RepositoryController {
         this.aiEngineClient = aiEngineClient;
         this.auditService = auditService;
         this.mapper = mapper;
+        this.ssrfUrlValidator = ssrfUrlValidator;
     }
 
     public record ConnectRepoRequest(
@@ -105,9 +110,11 @@ public class RepositoryController {
         repo.setOwner(owner);
         repo.setName(name);
         repo.setFullName(fullName);
-        repo.setCloneUrl((req.cloneUrl() == null || req.cloneUrl().isBlank())
+        String resolvedCloneUrl = (req.cloneUrl() == null || req.cloneUrl().isBlank())
             ? "https://github.com/" + fullName + ".git"
-            : req.cloneUrl().trim());
+            : req.cloneUrl().trim();
+        ssrfUrlValidator.validateRepositoryCloneUrl(resolvedCloneUrl);
+        repo.setCloneUrl(resolvedCloneUrl);
         repo.setDefaultBranch((req.defaultBranch() == null || req.defaultBranch().isBlank())
             ? "main" : req.defaultBranch().trim());
         repo.setAccessScope((req.accessScope() == null || req.accessScope().isBlank())
@@ -146,6 +153,38 @@ public class RepositoryController {
             "CREDENTIAL_REVOKE", "REPOSITORY", repo.getId().toString(),
             "SUCCESS", Map.of("fullName", repo.getFullName()), ApiResponse.currentTraceId()
         );
+    }
+
+    @PostMapping("/credentials/rotate")
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    @Transactional
+    public ApiResponse<Map<String, Object>> rotateOrganizationCredentials(Authentication auth) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        jwtService.requireRole(user, OrgRole.ADMIN);
+
+        List<RepositoryEntity> repos = repoRepository.findByOrganizationIdOrderByCreatedAtDesc(user.organizationId());
+        int rotated = 0;
+        for (RepositoryEntity repo : repos) {
+            String ref = repo.getEncryptedCredentialRef();
+            if (ref != null && cryptoService.needsReEncryption(ref)) {
+                repo.setEncryptedCredentialRef(cryptoService.reEncrypt(ref));
+                repo.setUpdatedAt(Instant.now());
+                repoRepository.save(repo);
+                rotated++;
+            }
+        }
+
+        auditService.record(
+            user.organizationId(), "USER", user.userId().toString(),
+            "CREDENTIAL_KEY_ROTATION", "ORGANIZATION", user.organizationId().toString(),
+            "SUCCESS", Map.of("activeKeyVersion", cryptoService.getActiveKeyVersion(), "rotatedCount", rotated),
+            ApiResponse.currentTraceId()
+        );
+        return ApiResponse.ok(Map.of(
+            "activeKeyVersion", cryptoService.getActiveKeyVersion(),
+            "rotatedCount", rotated,
+            "totalRepositories", repos.size()
+        ));
     }
 
     @PostMapping("/{id}/index")
