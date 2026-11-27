@@ -86,7 +86,7 @@ export function OverviewSection({ onNavigate }: { onNavigate: (tab: string) => v
 
       <Card>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-slate-200">Recent Workflow Executions</h2>
+          <h2 className="text-sm font-semibold text-[#0F172A]">Recent Workflow Executions</h2>
           <Button variant="secondary" size="sm" onClick={() => onNavigate('executions')}>
             Open Monitor
           </Button>
@@ -101,23 +101,23 @@ export function OverviewSection({ onNavigate }: { onNavigate: (tab: string) => v
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-slate-400 border-b border-slate-800">
+              <thead className="text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="py-2 pr-4">Request</th>
-                  <th className="py-2 pr-4">Stage</th>
-                  <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Tokens</th>
-                  <th className="py-2">Spend</th>
+                  <th className="py-2 pr-4 font-semibold">Request</th>
+                  <th className="py-2 pr-4 font-semibold">Stage</th>
+                  <th className="py-2 pr-4 font-semibold">Status</th>
+                  <th className="py-2 pr-4 font-semibold">Tokens</th>
+                  <th className="py-2 font-semibold">Spend</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-slate-100">
                 {executions.data.slice(0, 8).map((ex) => (
-                  <tr key={ex.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 pr-4 max-w-md truncate text-slate-200">{ex.userRequest}</td>
-                    <td className="py-2.5 pr-4 font-mono text-slate-300">{ex.currentStage}</td>
+                  <tr key={ex.id} className="hover:bg-[#F7F8FA]">
+                    <td className="py-2.5 pr-4 max-w-md truncate text-[#0F172A] font-medium">{ex.userRequest}</td>
+                    <td className="py-2.5 pr-4 font-mono text-slate-600">{ex.currentStage}</td>
                     <td className="py-2.5 pr-4"><StatusBadge status={ex.status} /></td>
-                    <td className="py-2.5 pr-4 font-mono text-slate-300">{ex.tokensUsed.toLocaleString()}</td>
-                    <td className="py-2.5 font-mono text-slate-300">${Number(ex.spentUsd || 0).toFixed(4)}</td>
+                    <td className="py-2.5 pr-4 font-mono text-slate-600">{ex.tokensUsed.toLocaleString()}</td>
+                    <td className="py-2.5 font-mono text-slate-600">${Number(ex.spentUsd || 0).toFixed(4)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -164,7 +164,7 @@ export function AgentManagementSection() {
     <div className="space-y-6">
       <SectionHeader
         title="Agent Management"
-        subtitle="7 specialized autonomous engineering departments with versioned prompts, model routing, reliability caps, and least-privilege MCP tool allowlists."
+        subtitle="9 specialized autonomous engineering departments with versioned prompts, model routing, reliability caps, and least-privilege MCP tool allowlists."
       />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {agents.data?.map((item) => (
@@ -172,13 +172,13 @@ export function AgentManagementSection() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] uppercase px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                  <span className="font-mono text-[11px] font-semibold uppercase px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                     {item.agent.department}
                   </span>
                   <StatusBadge status={item.agent.status} />
                 </div>
-                <h3 className="text-base font-semibold text-slate-100 mt-1.5">{item.agent.name}</h3>
-                <p className="text-xs text-slate-400 mt-0.5">{item.agent.description}</p>
+                <h3 className="text-base font-semibold text-[#0F172A] mt-1.5">{item.agent.name}</h3>
+                <p className="text-xs text-slate-600 mt-0.5">{item.agent.description}</p>
               </div>
               <Button
                 variant="secondary"
@@ -195,31 +195,31 @@ export function AgentManagementSection() {
               </Button>
             </div>
             {item.activeConfig && (
-              <div className="grid grid-cols-3 gap-2 text-xs bg-slate-950/70 rounded-lg p-3 border border-slate-800/80 font-mono">
+              <div className="grid grid-cols-3 gap-2 text-xs bg-[#F7F8FA] rounded-xl p-3 border border-slate-200/80 font-mono">
                 <div>
-                  <span className="text-slate-500 block">Model</span>
-                  <span className="text-slate-200">{item.activeConfig.modelProvider}/{item.activeConfig.modelName}</span>
+                  <span className="text-slate-500 block text-[10px]">Model</span>
+                  <span className="text-[#0F172A] font-medium">{item.activeConfig.modelProvider}/{item.activeConfig.modelName}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Prompt Version</span>
-                  <span className="text-slate-200">v{item.activeConfig.version} ({item.configVersions} total)</span>
+                  <span className="text-slate-500 block text-[10px]">Prompt Version</span>
+                  <span className="text-[#0F172A] font-medium">v{item.activeConfig.version} ({item.configVersions} total)</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Tool / Iter Cap</span>
-                  <span className="text-slate-200">{item.activeConfig.maxToolCalls} / {item.activeConfig.maxIterations}</span>
+                  <span className="text-slate-500 block text-[10px]">Tool / Iter Cap</span>
+                  <span className="text-[#0F172A] font-medium">{item.activeConfig.maxToolCalls} / {item.activeConfig.maxIterations}</span>
                 </div>
               </div>
             )}
-            <div className="text-[11px] font-mono text-slate-400 truncate">
-              Allowed MCP Tools: <span className="text-emerald-300">{item.activeConfig?.allowedToolsJson}</span>
+            <div className="text-[11px] font-mono text-slate-500 truncate">
+              Allowed MCP Tools: <span className="text-emerald-800 font-medium">{item.activeConfig?.allowedToolsJson}</span>
             </div>
           </Card>
         ))}
       </div>
 
       {editingAgent && (
-        <Card className="border-indigo-500/40 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-100">
+        <Card className="border-indigo-300 space-y-3">
+          <h3 className="text-sm font-semibold text-[#0F172A]">
             Publish New Config Version — {editingAgent.agent.name}
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -227,27 +227,27 @@ export function AgentManagementSection() {
               value={modelProvider}
               onChange={(e) => setModelProvider(e.target.value)}
               placeholder="Provider (openai/google/anthropic)"
-              className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+              className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
             />
             <input
               value={modelName}
               onChange={(e) => setModelName(e.target.value)}
               placeholder="Model Name"
-              className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+              className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
             />
             <input
               type="number"
               value={maxToolCalls}
               onChange={(e) => setMaxToolCalls(Number(e.target.value))}
               placeholder="Max Tool Calls"
-              className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+              className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
             />
           </div>
           <textarea
             rows={4}
             value={systemPrompt}
             onChange={(e) => setSystemPrompt(e.target.value)}
-            className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-xs font-mono text-slate-200"
+            className="w-full rounded-lg bg-[#F7F8FA] border border-slate-200 p-3 text-xs font-mono text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
           />
           <div className="flex gap-2">
             <Button onClick={() => saveConfig.mutate(editingAgent.agent.id)} disabled={saveConfig.isPending}>
@@ -299,11 +299,11 @@ export function RepositoryManagementSection() {
         subtitle="Connect GitHub repositories with least-privilege scopes, AES-256-GCM encrypted credentials, and pgvector + tsvector code indexing."
       />
       <Card className="space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Connect GitHub Repository</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">Connect GitHub Repository</div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="GitHub Owner" className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100" />
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Repository Name" className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100" />
-          <select value={accessScope} onChange={(e) => setAccessScope(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+          <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="GitHub Owner" className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none" />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Repository Name" className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none" />
+          <select value={accessScope} onChange={(e) => setAccessScope(e.target.value)} className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A]">
             <option value="READ_ONLY">READ_ONLY</option>
             <option value="PR_ONLY">PR_ONLY</option>
             <option value="STAGING_DEPLOY">STAGING_DEPLOY</option>
@@ -322,11 +322,11 @@ export function RepositoryManagementSection() {
             <Card key={r.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-semibold text-slate-100">{r.fullName}</span>
+                  <span className="font-mono text-sm font-semibold text-[#0F172A]">{r.fullName}</span>
                   <StatusBadge status={r.status} />
-                  <span className="text-[11px] font-mono text-slate-400">scope: {r.accessScope}</span>
+                  <span className="text-[11px] font-mono text-slate-500">scope: {r.accessScope}</span>
                 </div>
-                <div className="text-xs text-slate-400 mt-1 font-mono">
+                <div className="text-xs text-slate-500 mt-1 font-mono">
                   branch: {r.defaultBranch} · chunks: {r.indexedChunkCount} · last indexed: {r.lastIndexedAt ? new Date(r.lastIndexedAt).toLocaleString() : 'Never'}
                 </div>
               </div>
@@ -356,10 +356,10 @@ export function RepositoryManagementSection() {
               value={ragQuery}
               onChange={(e) => setRagQuery(e.target.value)}
               placeholder="Test hybrid semantic + keyword query against indexed repo..."
-              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
             />
             {ragResult && (
-              <pre className="text-[11px] font-mono bg-slate-950 border border-slate-800 rounded-lg p-3 overflow-x-auto text-emerald-300">
+              <pre className="text-[11px] font-mono bg-[#0F172A] border border-slate-800 rounded-xl p-3.5 overflow-x-auto text-emerald-300">
                 {ragResult}
               </pre>
             )}
@@ -408,7 +408,7 @@ export function WorkflowBuilderSection() {
                 setSelectedId(e.target.value);
                 setDraftGraph('');
               }}
-              className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-slate-100"
+              className="rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-xs text-[#0F172A]"
             >
               {workflows.data?.map((w) => (
                 <option key={w.id} value={w.id}>{w.name} (v{w.version})</option>
@@ -519,17 +519,17 @@ export function ExecutionMonitorSection() {
       />
 
       <Card className="space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Submit Autonomous Engineering Task
         </div>
         <textarea
           rows={2}
           value={userRequest}
           onChange={(e) => setUserRequest(e.target.value)}
-          className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+          className="w-full rounded-lg bg-[#F7F8FA] border border-slate-200 p-3 text-sm text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-slate-500">
             Flagship Demo Ready · Pre-filled with Spring Boot + PostgreSQL + JWT Employee API specification
           </span>
           <Button onClick={() => launch.mutate()} disabled={!workflows.data?.length || launch.isPending}>
@@ -545,23 +545,23 @@ export function ExecutionMonitorSection() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <Card className="lg:col-span-4 space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Executions</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Executions</div>
             {executions.data.map((ex) => (
               <button
                 key={ex.id}
                 onClick={() => setSelectedExecId(ex.id)}
-                className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
+                className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer ${
                   activeExec?.id === ex.id
-                    ? 'border-indigo-500 bg-indigo-500/10'
-                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                    ? 'border-[#0F172A] bg-[#F7F8FA] shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-400'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <StatusBadge status={ex.status} />
                   <span className="text-[10px] font-mono text-slate-500">{ex.tokensUsed} tok</span>
                 </div>
-                <div className="text-xs text-slate-200 mt-1.5 line-clamp-2">{ex.userRequest}</div>
-                <div className="text-[10px] font-mono text-slate-400 mt-1">{ex.currentStage}</div>
+                <div className="text-xs font-medium text-[#0F172A] mt-1.5 line-clamp-2">{ex.userRequest}</div>
+                <div className="text-[10px] font-mono text-slate-500 mt-1">{ex.currentStage}</div>
               </button>
             ))}
           </Card>
@@ -571,18 +571,18 @@ export function ExecutionMonitorSection() {
               <>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={activeExec.status} />
-                      <span className="text-xs font-mono text-slate-400">trace: {activeExec.traceId}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                      <span className="text-xs font-mono text-slate-500">trace: {activeExec.traceId}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
                         sseStatus === 'connected'
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
                       }`}>
                         SSE: {sseStatus.toUpperCase()}
                       </span>
                     </div>
-                    <h3 className="text-sm font-semibold text-slate-100 mt-1.5">{activeExec.userRequest}</h3>
+                    <h3 className="text-sm font-semibold text-[#0F172A] mt-1.5">{activeExec.userRequest}</h3>
                   </div>
                   {activeExec.status === 'RUNNING' && (
                     <Button variant="danger" size="sm" onClick={() => cancel.mutate(activeExec.id)}>
@@ -592,7 +592,7 @@ export function ExecutionMonitorSection() {
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-400 mb-2">14-Stage Pipeline Progress</div>
+                  <div className="text-xs font-medium text-slate-500 mb-2">14-Stage Pipeline Progress</div>
                   <div className="flex flex-wrap gap-1.5">
                     {CANONICAL_STAGES.map((stage) => {
                       const activeIdx = CANONICAL_STAGES.indexOf(activeExec.currentStage);
@@ -602,12 +602,12 @@ export function ExecutionMonitorSection() {
                       return (
                         <span
                           key={stage}
-                          className={`px-2 py-1 rounded text-[10px] font-mono border ${
+                          className={`px-2 py-1 rounded-md text-[10px] font-mono font-medium border ${
                             isCurrent
-                              ? 'bg-indigo-500/20 border-indigo-400 text-indigo-200'
+                              ? 'bg-[#0F172A] border-[#0F172A] text-white'
                               : isDone
-                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                              : 'bg-slate-950 border-slate-800 text-slate-500'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-[#F7F8FA] border-slate-200 text-slate-400'
                           }`}
                         >
                           {stage}
@@ -618,28 +618,28 @@ export function ExecutionMonitorSection() {
                 </div>
 
                 {detail.data && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-200">
                     <div>
-                      <div className="text-xs font-semibold text-slate-300 mb-2">
+                      <div className="text-xs font-semibold text-[#0F172A] mb-2">
                         Tasks ({detail.data.tasks?.length || 0})
                       </div>
                       <div className="space-y-1.5 max-h-60 overflow-y-auto">
                         {(detail.data.tasks || []).map((t: ExecutionTaskItem) => (
-                          <div key={t.id} className="p-2 rounded bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
-                            <span className="truncate text-slate-200">{t.title}</span>
-                            <span className="font-mono text-[10px] text-slate-400">{t.latencyMs ?? 0}ms</span>
+                          <div key={t.id} className="p-2.5 rounded-lg bg-[#F7F8FA] border border-slate-200 text-xs flex items-center justify-between">
+                            <span className="truncate text-[#0F172A]">{t.title}</span>
+                            <span className="font-mono text-[10px] text-slate-500">{t.latencyMs ?? 0}ms</span>
                           </div>
                         ))}
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold text-slate-300 mb-2">
+                      <div className="text-xs font-semibold text-[#0F172A] mb-2">
                         MCP Tool Calls ({detail.data.toolCalls?.length || 0})
                       </div>
                       <div className="space-y-1.5 max-h-60 overflow-y-auto">
                         {(detail.data.toolCalls || []).map((tc: ExecutionToolCallItem) => (
-                          <div key={tc.id} className="p-2 rounded bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
-                            <span className="font-mono text-cyan-300">{tc.toolName}</span>
+                          <div key={tc.id} className="p-2.5 rounded-lg bg-[#F7F8FA] border border-slate-200 text-xs flex items-center justify-between">
+                            <span className="font-mono text-indigo-700 font-medium">{tc.toolName}</span>
                             <StatusBadge status={tc.status} />
                           </div>
                         ))}

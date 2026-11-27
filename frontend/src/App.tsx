@@ -85,13 +85,13 @@ const NAV_ITEMS = [
 function ModuleSkeleton() {
   return (
     <div className="space-y-4 animate-pulse">
-      <div className="h-8 w-64 rounded-lg bg-slate-900" />
+      <div className="h-8 w-64 rounded-lg bg-slate-200" />
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
-        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
-        <div className="h-28 rounded-xl bg-slate-900 border border-slate-800" />
+        <div className="h-28 rounded-2xl bg-white border border-slate-200" />
+        <div className="h-28 rounded-2xl bg-white border border-slate-200" />
+        <div className="h-28 rounded-2xl bg-white border border-slate-200" />
       </div>
-      <div className="h-64 rounded-xl bg-slate-900 border border-slate-800" />
+      <div className="h-64 rounded-2xl bg-white border border-slate-200" />
     </div>
   );
 }
@@ -135,25 +135,25 @@ function DashboardShell() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex">
       <aside
         className={`${
-          mobileOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden md:flex'
-        } w-64 shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/95`}
+          mobileOpen ? 'fixed inset-y-0 left-0 z-50 flex shadow-xl' : 'hidden md:flex'
+        } w-64 shrink-0 flex-col border-r border-slate-200/90 bg-white`}
       >
-        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200/90">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center">
-              <Cpu className="w-4 h-4 text-white" />
+            <div className="w-7 h-7 rounded-lg bg-[#0F172A] text-emerald-300 flex items-center justify-center ring-1 ring-emerald-500/30">
+              <Cpu className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-sm font-bold tracking-tight">APEX AI</div>
-              <div className="text-[10px] font-mono text-slate-400 truncate max-w-[140px]">
+              <div className="text-sm font-semibold tracking-tight text-[#0F172A]">APEX AI</div>
+              <div className="text-[10px] font-mono text-slate-500 truncate max-w-[140px]">
                 {organizationName || 'Control Plane'}
               </div>
             </div>
           </div>
-          <button type="button" onClick={() => setMobileOpen(false)} className="md:hidden text-slate-400">
+          <button type="button" onClick={() => setMobileOpen(false)} className="md:hidden text-slate-500 hover:text-[#0F172A]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -172,16 +172,16 @@ function DashboardShell() {
                 }}
                 className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'bg-indigo-600/20 text-indigo-200 border border-indigo-500/30'
-                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent'
+                    ? 'bg-[#0F172A] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-[#0F172A]'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-300' : 'text-slate-400'}`} />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.id === 'approvals' && pendingApprovals > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-mono text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0F172A] font-mono text-[10px] font-bold">
                     {pendingApprovals}
                   </span>
                 )}
@@ -190,16 +190,16 @@ function DashboardShell() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 flex items-center justify-between gap-2">
+        <div className="p-3 border-t border-slate-200/90 flex items-center justify-between gap-2 bg-[#F7F8FA]">
           <div className="min-w-0">
-            <div className="text-xs font-medium text-slate-200 truncate">{user?.fullName}</div>
-            <div className="text-[10px] font-mono text-slate-400">{user?.role}</div>
+            <div className="text-xs font-semibold text-[#0F172A] truncate">{user?.fullName}</div>
+            <div className="text-[10px] font-mono text-slate-500">{user?.role}</div>
           </div>
           <button
             type="button"
             onClick={clearAuth}
             title="Sign out"
-            className="p-2 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-slate-900 cursor-pointer"
+            className="p-2 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-white border border-transparent hover:border-slate-200 cursor-pointer transition-colors"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -207,18 +207,18 @@ function DashboardShell() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 border-b border-slate-800/90 px-4 sm:px-6 flex items-center justify-between bg-slate-950/80 backdrop-blur-sm sticky top-0 z-20">
+        <header className="h-16 border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between bg-white/95 backdrop-blur-md sticky top-0 z-20">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setMobileOpen(true)} className="md:hidden text-slate-300">
+            <button type="button" onClick={() => setMobileOpen(true)} className="md:hidden text-slate-700">
               <Menu className="w-5 h-5" />
             </button>
             <span className="text-xs font-mono text-slate-400">
-              APEX AI / <span className="text-slate-100">{NAV_ITEMS.find((i) => i.id === activeTab)?.label}</span>
+              APEX AI / <span className="text-[#0F172A] font-semibold">{NAV_ITEMS.find((i) => i.id === activeTab)?.label}</span>
             </span>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+          <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
             <span className="hidden sm:inline">19-Module Enterprise Console</span>
-            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+            <span className="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
               CONTROLLED AUTONOMY
             </span>
           </div>

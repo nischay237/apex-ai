@@ -45,14 +45,15 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
           agent: n.data?.agent,
         },
         style: {
-          background: n.type === 'gate' ? '#451a03' : '#0f172a',
-          color: '#f8fafc',
-          border: n.type === 'gate' ? '1px solid #f59e0b' : '1px solid #334155',
-          borderRadius: 10,
-          padding: '8px 12px',
+          background: n.type === 'gate' ? '#FFFBEB' : '#FFFFFF',
+          color: '#0F172A',
+          border: n.type === 'gate' ? '1.5px solid #D97706' : '1px solid #CBD5E1',
+          boxShadow: '0 2px 6px rgba(15,23,42,0.06)',
+          borderRadius: 12,
+          padding: '9px 12px',
           fontSize: 12,
-          fontWeight: 500,
-          width: 210,
+          fontWeight: 600,
+          width: 215,
         },
       }));
       const edges: Edge[] = (obj.edges || []).map((e: RawGraphEdge) => ({
@@ -61,7 +62,7 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
         target: e.target,
         label: e.label,
         animated: Boolean(e.label),
-        style: { stroke: '#6366f1' },
+        style: { stroke: '#0F766E', strokeWidth: 1.75 },
       }));
       return { nodes, edges };
     } catch {
@@ -107,7 +108,7 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
     (params: Connection) => {
       if (readOnly) return;
       setEdges((eds) => {
-        const next = addEdge({ ...params, style: { stroke: '#6366f1' } }, eds);
+        const next = addEdge({ ...params, style: { stroke: '#0F766E', strokeWidth: 1.75 } }, eds);
         emitChange(nodes, next);
         return next;
       });
@@ -116,7 +117,7 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
   );
 
   return (
-    <div className="h-[460px] w-full rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
+    <div className="h-[460px] w-full rounded-2xl border border-slate-200 bg-[#F7F8FA] overflow-hidden shadow-xs">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -126,12 +127,12 @@ export function WorkflowCanvas({ graphJson, onGraphChange, readOnly = false }: W
         onNodeDragStop={() => emitChange(nodes, edges)}
         fitView
       >
-        <Background color="#1e293b" gap={20} />
+        <Background color="#CBD5E1" gap={22} />
         <Controls />
         <MiniMap
-          nodeColor="#6366f1"
-          maskColor="rgba(2, 6, 23, 0.8)"
-          style={{ background: '#0f172a' }}
+          nodeColor="#0F766E"
+          maskColor="rgba(247, 248, 250, 0.8)"
+          style={{ background: '#FFFFFF', border: '1px solid #E2E8F0' }}
         />
       </ReactFlow>
     </div>

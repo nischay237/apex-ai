@@ -20,6 +20,13 @@ import {
   StatusBadge,
 } from '@/components/ui';
 
+interface ParsedDiffPayload {
+  branch?: string;
+  commitSha?: string;
+  files?: Array<{ path: string }>;
+  unifiedDiff?: string;
+}
+
 /* 6. CODE REVIEW */
 export function CodeReviewSection() {
   const executions = useQuery({
@@ -30,10 +37,10 @@ export function CodeReviewSection() {
   const [selectedId, setSelectedId] = useState('');
   const active = withDiff.find((e) => e.id === selectedId) || withDiff[0];
 
-  let parsedDiff: any = null;
+  let parsedDiff: ParsedDiffPayload | null = null;
   if (active?.generatedDiffJson) {
     try {
-      parsedDiff = JSON.parse(active.generatedDiffJson);
+      parsedDiff = JSON.parse(active.generatedDiffJson) as ParsedDiffPayload;
     } catch {
       parsedDiff = { unifiedDiff: active.generatedDiffJson };
     }
@@ -58,7 +65,7 @@ export function CodeReviewSection() {
             <select
               value={active.id}
               onChange={(e) => setSelectedId(e.target.value)}
-              className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-1.5 text-xs text-slate-100"
+              className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-1.5 text-xs text-[#0F172A]"
             >
               {withDiff.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -67,21 +74,21 @@ export function CodeReviewSection() {
               ))}
             </select>
             {parsedDiff?.branch && (
-              <span className="text-xs font-mono text-indigo-300">
+              <span className="text-xs font-mono text-indigo-700 font-medium">
                 branch: {parsedDiff.branch} · commit: {parsedDiff.commitSha}
               </span>
             )}
           </div>
           {parsedDiff?.files && (
             <div className="flex flex-wrap gap-1.5">
-              {parsedDiff.files.map((f: any) => (
-                <span key={f.path} className="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300">
+              {parsedDiff.files.map((f) => (
+                <span key={f.path} className="px-2 py-1 rounded-md bg-[#F7F8FA] border border-slate-200 text-[11px] font-mono text-slate-700">
                   {f.path}
                 </span>
               ))}
             </div>
           )}
-          <pre className="max-h-[480px] overflow-auto rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs font-mono leading-relaxed text-slate-200">
+          <pre className="max-h-[480px] overflow-auto rounded-xl bg-[#0F172A] border border-slate-800 p-4 text-xs font-mono leading-relaxed text-emerald-300">
             {parsedDiff?.unifiedDiff || 'Diff payload empty'}
           </pre>
         </Card>
@@ -116,16 +123,16 @@ export function TestResultsSection() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <StatusBadge status={t.status} />
-                  <span className="font-mono text-xs text-slate-200">{t.suiteType}</span>
-                  <span className="font-mono text-xs text-slate-400">sandbox: {t.sandboxContainerId || 'isolated'}</span>
+                  <span className="font-mono text-xs font-semibold text-[#0F172A]">{t.suiteType}</span>
+                  <span className="font-mono text-xs text-slate-500">sandbox: {t.sandboxContainerId || 'isolated'}</span>
                 </div>
-                <span className="text-xs font-mono text-slate-400">
+                <span className="text-xs font-mono text-slate-600">
                   {t.passedTests}/{t.totalTests} passed · line cov: {t.lineCoveragePct?.toFixed(1) ?? '—'}% · {t.durationMs ?? 0}ms
                 </span>
               </div>
-              <div className="text-[11px] font-mono text-slate-400 truncate">$ {t.commandExecuted}</div>
+              <div className="text-[11px] font-mono text-slate-500 truncate">$ {t.commandExecuted}</div>
               {t.stdoutTail && (
-                <pre className="text-[11px] font-mono bg-slate-950 border border-slate-800 rounded-lg p-3 overflow-x-auto text-slate-300">
+                <pre className="text-[11px] font-mono bg-[#0F172A] border border-slate-800 rounded-xl p-3.5 overflow-x-auto text-slate-200">
                   {t.stdoutTail}
                 </pre>
               )}
@@ -162,7 +169,7 @@ export function SecurityCenterSection() {
           <select
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
-            className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-slate-100"
+            className="rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-xs text-[#0F172A]"
           >
             <option value="ALL">All Severities</option>
             <option value="CRITICAL">CRITICAL</option>
@@ -183,20 +190,20 @@ export function SecurityCenterSection() {
             <Card key={f.id} className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-rose-400" />
+                  <ShieldAlert className="w-4 h-4 text-rose-600" />
                   <StatusBadge status={f.severity} />
-                  <span className="font-mono text-xs text-indigo-300">{f.scanner} · {f.ruleId}</span>
-                  <span className="text-sm font-medium text-slate-100">{f.title}</span>
+                  <span className="font-mono text-xs text-indigo-700 font-medium">{f.scanner} · {f.ruleId}</span>
+                  <span className="text-sm font-semibold text-[#0F172A]">{f.title}</span>
                 </div>
                 <StatusBadge status={f.status} />
               </div>
               {f.filePath && (
-                <div className="text-xs font-mono text-slate-400">
+                <div className="text-xs font-mono text-slate-500">
                   {f.filePath}{f.lineNumber ? `:${f.lineNumber}` : ''}
                 </div>
               )}
-              {f.description && <p className="text-xs text-slate-300">{f.description}</p>}
-              {f.remediation && <p className="text-xs text-emerald-300/90">Remediation: {f.remediation}</p>}
+              {f.description && <p className="text-xs text-slate-600">{f.description}</p>}
+              {f.remediation && <p className="text-xs text-emerald-800 font-medium">Remediation: {f.remediation}</p>}
             </Card>
           ))}
         </div>
@@ -231,18 +238,18 @@ export function DeploymentCenterSection() {
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <StatusBadge status={d.status} />
-                  <span className="font-mono text-xs text-indigo-300">{d.environment}</span>
-                  <span className="font-mono text-sm font-semibold text-slate-100">{d.imageTag}</span>
+                  <span className="font-mono text-xs text-indigo-700 font-medium">{d.environment}</span>
+                  <span className="font-mono text-sm font-semibold text-[#0F172A]">{d.imageTag}</span>
                 </div>
-                <div className="text-xs font-mono text-slate-400">
+                <div className="text-xs font-mono text-slate-500">
                   commit: {d.commitSha || '—'} · deployed by: {d.deployedBy || 'devops-agent'}
                   {d.prUrl && (
-                    <> · <a href={d.prUrl} target="_blank" rel="noreferrer" className="text-cyan-400 hover:underline">PR #{d.prNumber}</a></>
+                    <> · <a href={d.prUrl} target="_blank" rel="noreferrer" className="text-emerald-700 font-semibold hover:underline">PR #{d.prNumber}</a></>
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400 font-mono">
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
+                <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
                 <span>Rollback requires ADMIN approval</span>
               </div>
             </Card>
@@ -304,9 +311,9 @@ export function IncidentManagementSection() {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Report staging/production incident (e.g., High HikariCP pool latency)"
-          className="sm:col-span-3 rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+          className="sm:col-span-3 rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
         />
-        <select value={severity} onChange={(e) => setSeverity(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+        <select value={severity} onChange={(e) => setSeverity(e.target.value)} className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A]">
           <option value="SEV1">SEV1</option>
           <option value="SEV2">SEV2</option>
           <option value="SEV3">SEV3</option>
@@ -326,7 +333,7 @@ export function IncidentManagementSection() {
                 <div className="flex items-center gap-2">
                   <StatusBadge status={inc.severity} />
                   <StatusBadge status={inc.status} />
-                  <span className="text-sm font-semibold text-slate-100">{inc.title}</span>
+                  <span className="text-sm font-semibold text-[#0F172A]">{inc.title}</span>
                 </div>
                 <div className="flex gap-2">
                   {inc.status !== 'RESOLVED' && (
@@ -342,10 +349,10 @@ export function IncidentManagementSection() {
                 </div>
               </div>
               {inc.rootCauseHypothesis && (
-                <p className="text-xs text-slate-300">Root Cause Hypothesis: {inc.rootCauseHypothesis}</p>
+                <p className="text-xs text-slate-600">Root Cause Hypothesis: {inc.rootCauseHypothesis}</p>
               )}
               {inc.matchedRunbookRefsJson && (
-                <div className="text-[11px] font-mono text-cyan-300">Runbooks: {inc.matchedRunbookRefsJson}</div>
+                <div className="text-[11px] font-mono text-teal-700 font-medium">Runbooks: {inc.matchedRunbookRefsJson}</div>
               )}
             </Card>
           ))}

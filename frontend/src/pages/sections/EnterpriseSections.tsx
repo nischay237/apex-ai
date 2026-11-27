@@ -25,12 +25,12 @@ import type {
 } from '@/types/apex';
 
 const STATUS_BADGE: Record<EvidenceStatus, string> = {
-  PASSED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  FAILED: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  NEEDS_REVIEW: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  NOT_EXECUTED: 'bg-slate-700/40 text-slate-300 border-slate-600/40',
-  NOT_CONFIGURED: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  UNAVAILABLE: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+  PASSED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  FAILED: 'bg-rose-50 text-rose-800 border-rose-200',
+  NEEDS_REVIEW: 'bg-amber-50 text-amber-900 border-amber-200',
+  NOT_EXECUTED: 'bg-slate-100 text-slate-700 border-slate-300',
+  NOT_CONFIGURED: 'bg-sky-50 text-sky-800 border-sky-200',
+  UNAVAILABLE: 'bg-orange-50 text-orange-800 border-orange-200',
 };
 
 export function EvidenceCenterSection() {
@@ -59,13 +59,13 @@ export function EvidenceCenterSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-            <ClipboardCheck className="w-5 h-5 text-indigo-400" />
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#0F172A] flex items-center gap-2">
+            <ClipboardCheck className="w-5 h-5 text-emerald-700" />
             Engineering Evidence Center
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-sm text-slate-500 mt-0.5">
             Honest 6-state verification telemetry — never fabricates PASSED when checks are unexecuted or unconfigured.
           </p>
         </div>
@@ -73,7 +73,7 @@ export function EvidenceCenterSection() {
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 disabled:opacity-50 text-xs font-medium text-white cursor-pointer transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
           {downloading ? 'Exporting...' : 'Download Evidence Pack (.json)'}
@@ -81,7 +81,7 @@ export function EvidenceCenterSection() {
       </div>
 
       {downloadErr && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
           {downloadErr}
         </div>
       )}
@@ -89,38 +89,38 @@ export function EvidenceCenterSection() {
       {evidenceQuery.isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="h-20 rounded-xl bg-slate-900 border border-slate-800 animate-pulse" />
+            <div key={idx} className="h-20 rounded-2xl bg-white border border-slate-200 animate-pulse" />
           ))}
         </div>
       ) : pack ? (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {(Object.keys(STATUS_BADGE) as EvidenceStatus[]).map((stateKey) => (
-              <div key={stateKey} className="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
-                <div className="text-[10px] font-mono text-slate-400">{stateKey}</div>
-                <div className="text-2xl font-bold text-slate-100 mt-1">
+              <div key={stateKey} className="rounded-2xl bg-white border border-slate-200/90 p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="text-[10px] font-mono font-semibold text-slate-500">{stateKey}</div>
+                <div className="text-2xl font-semibold font-mono text-[#0F172A] mt-1">
                   {pack.stateCounts[stateKey] ?? 0}
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-100">Live Subsystem Verification Gates</h2>
-              <span className="text-[11px] font-mono text-slate-400">
+          <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#0F172A]">Live Subsystem Verification Gates</h2>
+              <span className="text-[11px] font-mono text-slate-500">
                 Generated: {new Date(pack.generatedAt).toLocaleTimeString()}
               </span>
             </div>
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-slate-100">
               {pack.liveChecks.map((item) => (
-                <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={item.id} className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-100">{item.title}</span>
+                      <span className="text-xs font-semibold text-[#0F172A]">{item.title}</span>
                       <span className="text-[10px] font-mono text-slate-500">{item.category}</span>
                     </div>
-                    <p className="text-xs text-slate-400">{item.summary}</p>
+                    <p className="text-xs text-slate-600">{item.summary}</p>
                   </div>
                   <span className={`px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold shrink-0 self-start sm:self-center ${STATUS_BADGE[item.status]}`}>
                     {item.status}
@@ -131,18 +131,18 @@ export function EvidenceCenterSection() {
           </div>
 
           {pack.recordedArtifacts.length > 0 && (
-            <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800">
-                <h2 className="text-sm font-semibold text-slate-100">Persisted Audit & Benchmark Artifacts</h2>
+            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="px-5 py-3.5 border-b border-slate-200/80">
+                <h2 className="text-sm font-semibold text-[#0F172A]">Persisted Audit &amp; Benchmark Artifacts</h2>
               </div>
-              <div className="divide-y divide-slate-800/80">
+              <div className="divide-y divide-slate-100">
                 {pack.recordedArtifacts.map((art) => (
-                  <div key={art.id} className="p-4 flex items-center justify-between gap-3">
+                  <div key={art.id} className="p-4 sm:px-5 flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-semibold text-slate-100">{art.title}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">{art.summary}</div>
+                      <div className="text-xs font-semibold text-[#0F172A]">{art.title}</div>
+                      <div className="text-xs text-slate-600 mt-0.5">{art.summary}</div>
                       {art.artifactRef && (
-                        <div className="text-[11px] font-mono text-indigo-300 mt-1">{art.artifactRef}</div>
+                        <div className="text-[11px] font-mono text-indigo-700 mt-1">{art.artifactRef}</div>
                       )}
                     </div>
                     <span className={`px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold ${STATUS_BADGE[art.status]}`}>
@@ -155,7 +155,7 @@ export function EvidenceCenterSection() {
           )}
         </>
       ) : (
-        <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-400">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200 text-xs text-slate-500">
           Unable to load evidence pack.
         </div>
       )}
@@ -197,22 +197,22 @@ export function RagExplorerSection() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-          <Search className="w-5 h-5 text-indigo-400" />
+      <div className="pb-5 border-b border-slate-200/80">
+        <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#0F172A] flex items-center gap-2">
+          <Search className="w-5 h-5 text-indigo-700" />
           Hybrid RAG Explorer
         </h1>
-        <p className="text-xs text-slate-400 mt-1">
+        <p className="text-sm text-slate-500 mt-0.5">
           Tenant-isolated Semantic Vector + BM25 + Cross-Signal Reranker repository search with verifiable file:line@commit citations.
         </p>
       </div>
 
-      <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-4">
+      <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <select
             value={activeRepoId}
             onChange={(e) => setSelectedRepoId(e.target.value)}
-            className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100"
+            className="rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A]"
           >
             {repos.length === 0 && <option value="">No repositories connected</option>}
             {repos.map((r) => (
@@ -226,25 +226,25 @@ export function RagExplorerSection() {
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="Query symbols, security guards, migrations, or runbooks..."
-            className="md:col-span-2 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100"
+            className="md:col-span-2 rounded-lg bg-[#F7F8FA] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
           />
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[11px] font-mono text-slate-500">
             Verified 100-Q Benchmark: Recall@1=94.0% · Recall@5=100.0% · MRR=0.97 · 0 Tenant Leaks
           </span>
           <button
             type="button"
             onClick={() => searchMutation.mutate()}
             disabled={!activeRepoId || !queryText.trim() || searchMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 disabled:opacity-50 text-xs font-medium text-white cursor-pointer transition-colors"
           >
             <Search className="w-3.5 h-3.5" />
             {searchMutation.isPending ? 'Searching...' : 'Run Hybrid Search'}
           </button>
         </div>
         {searchError && (
-          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
             {searchError}
           </div>
         )}
@@ -252,21 +252,21 @@ export function RagExplorerSection() {
 
       <div className="space-y-3">
         {citations.length === 0 ? (
-          <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-6 text-center text-xs text-slate-400">
+          <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
             Submit a query against an indexed repository to inspect ranked citations and RRF+reranker scores.
           </div>
         ) : (
           citations.map((c, idx) => (
-            <div key={`${c.file_path}-${idx}`} className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
+            <div key={`${c.file_path}-${idx}`} className="rounded-2xl bg-white border border-slate-200/90 p-4 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono text-indigo-300">
+                <span className="text-xs font-mono text-indigo-700 font-semibold">
                   {c.file_path}:{c.line_start}-{c.line_end}@{c.commit_sha}
                 </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono font-semibold">
                   score: {c.score.toFixed(4)}
                 </span>
               </div>
-              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950 rounded-lg p-3 overflow-x-auto">
+              <pre className="text-[11px] font-mono text-emerald-300 bg-[#0F172A] rounded-xl p-3.5 overflow-x-auto">
                 {c.snippet}
               </pre>
             </div>
@@ -306,14 +306,14 @@ export function SystemHealthSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between pb-5 border-b border-slate-200/80">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-            <Server className="w-5 h-5 text-indigo-400" />
-            System Health & Resilience
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#0F172A] flex items-center gap-2">
+            <Server className="w-5 h-5 text-emerald-700" />
+            System Health &amp; Resilience
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Live Control Plane readiness, Resilience4j CircuitBreaker & Bulkhead telemetry, and Kafka Dead-Letter Queue controls.
+          <p className="text-sm text-slate-500 mt-0.5">
+            Live Control Plane readiness, Resilience4j CircuitBreaker &amp; Bulkhead telemetry, and Kafka Dead-Letter Queue controls.
           </p>
         </div>
         <button
@@ -322,7 +322,7 @@ export function SystemHealthSection() {
             void healthQuery.refetch();
             if (isAdmin) void dlqQuery.refetch();
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-medium text-[#0F172A] cursor-pointer transition-colors"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           Refresh
@@ -330,32 +330,32 @@ export function SystemHealthSection() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5"><Database className="w-4 h-4 text-emerald-400" /> Primary Database</span>
-            {h?.database === 'UP' ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <XCircle className="w-4 h-4 text-rose-400" />}
+        <div className="rounded-2xl bg-white border border-slate-200/90 border-t-2 border-t-emerald-600 p-4 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span className="flex items-center gap-1.5 font-medium"><Database className="w-4 h-4 text-emerald-700" /> Primary Database</span>
+            {h?.database === 'UP' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-rose-600" />}
           </div>
-          <div className="text-lg font-bold text-slate-100">{h?.database ?? 'CHECKING...'}</div>
+          <div className="text-lg font-semibold font-mono text-[#0F172A]">{h?.database ?? 'CHECKING...'}</div>
         </div>
 
-        <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5"><Activity className="w-4 h-4 text-indigo-400" /> AI Execution Plane</span>
-            {h?.aiEngineReachable ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <XCircle className="w-4 h-4 text-amber-400" />}
+        <div className="rounded-2xl bg-white border border-slate-200/90 border-t-2 border-t-indigo-600 p-4 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span className="flex items-center gap-1.5 font-medium"><Activity className="w-4 h-4 text-indigo-700" /> AI Execution Plane</span>
+            {h?.aiEngineReachable ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-amber-600" />}
           </div>
-          <div className="text-lg font-bold text-slate-100">
+          <div className="text-lg font-semibold font-mono text-[#0F172A]">
             {h?.aiEngineReachable ? 'CONNECTED' : 'UNREACHABLE'}
           </div>
         </div>
 
-        <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-sky-400" /> Resilience4j Circuit Breaker</span>
-            <span className="font-mono text-[11px] text-slate-300">
+        <div className="rounded-2xl bg-white border border-slate-200/90 border-t-2 border-t-teal-600 p-4 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span className="flex items-center gap-1.5 font-medium"><ShieldCheck className="w-4 h-4 text-teal-700" /> Resilience4j Circuit Breaker</span>
+            <span className="font-mono text-[11px] text-slate-600">
               Bulkhead {h?.resilience?.bulkheadAvailableCalls ?? '-'} / {h?.resilience?.bulkheadMaxConcurrentCalls ?? '-'}
             </span>
           </div>
-          <div className="text-lg font-bold text-slate-100">
+          <div className="text-lg font-semibold font-mono text-[#0F172A]">
             {h?.resilience?.circuitBreakerState ?? 'CLOSED'}
           </div>
         </div>
@@ -364,35 +364,35 @@ export function SystemHealthSection() {
       <RbacGuard
         minRole="ADMIN"
         fallback={
-          <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-4 text-xs text-slate-400">
-            Dead-Letter Queue (DLQ) inspection and replay require <span className="font-mono text-slate-200">ADMIN</span> or <span className="font-mono text-slate-200">OWNER</span> role.
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 text-xs text-slate-600">
+            Dead-Letter Queue (DLQ) inspection and replay require <span className="font-mono font-semibold text-[#0F172A]">ADMIN</span> or <span className="font-mono font-semibold text-[#0F172A]">OWNER</span> role.
           </div>
         }
       >
-        <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-100">Transactional Outbox Dead-Letter Queue (DLQ)</h2>
-            <span className="text-xs font-mono text-slate-400">{(dlqQuery.data ?? []).length} event(s)</span>
+        <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#0F172A]">Transactional Outbox Dead-Letter Queue (DLQ)</h2>
+            <span className="text-xs font-mono text-slate-500">{(dlqQuery.data ?? []).length} event(s)</span>
           </div>
           {(dlqQuery.data ?? []).length === 0 ? (
-            <div className="p-6 text-center text-xs text-emerald-300">
+            <div className="p-6 text-center text-xs text-emerald-800 font-medium">
               Zero dead-lettered events. All outbox relays healthy.
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-slate-100">
               {(dlqQuery.data ?? []).map((item) => (
-                <div key={item.id} className="p-4 flex items-center justify-between gap-4">
+                <div key={item.id} className="p-4 sm:px-5 flex items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="text-xs font-mono text-slate-200">
+                    <div className="text-xs font-mono font-semibold text-[#0F172A]">
                       {item.topic} · key={item.aggregateKey} (retries={item.retryCount})
                     </div>
-                    <div className="text-xs text-rose-300">{item.failureReason}</div>
+                    <div className="text-xs text-rose-700">{item.failureReason}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => replayMutation.mutate(item.id)}
                     disabled={replayMutation.isPending}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white cursor-pointer shrink-0"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-xs font-medium text-white cursor-pointer shrink-0 transition-colors"
                   >
                     Replay Event
                   </button>

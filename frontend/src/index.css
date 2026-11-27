@@ -2,16 +2,35 @@
 @import "@xyflow/react/dist/style.css";
 
 @theme {
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Geist", "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Geist", "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
   font-family: var(--font-sans);
-  background-color: #020617;
-  color: #f1f5f9;
+  background-color: #f7f8fa;
+  color: #0f172a;
+}
+
+.apex-hero-mesh {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.46) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.46) 1px, transparent 1px),
+    radial-gradient(ellipse 58% 78% at 10% 28%, #0f766e 0%, #14b8a6 36%, transparent 72%),
+    radial-gradient(ellipse 54% 66% at 54% 20%, #a7f3d0 0%, #ecfdf5 44%, transparent 76%),
+    radial-gradient(ellipse 50% 62% at 48% 84%, #fef08a 0%, #fef9c3 46%, transparent 76%),
+    radial-gradient(ellipse 56% 74% at 92% 72%, #4338ca 0%, #818cf8 42%, transparent 78%),
+    linear-gradient(132deg, #115e59 0%, #99f6e4 34%, #fef3c7 62%, #6366f1 100%);
+  background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
 }
 
 .react-flow__node {
   font-family: var(--font-sans);
+}
+
+.react-flow__controls-button {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  color: #0f172a;
 }
