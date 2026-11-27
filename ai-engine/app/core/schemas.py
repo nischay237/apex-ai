@@ -40,10 +40,30 @@ class RequirementSpec(BaseModel):
 
 class PlannedTask(BaseModel):
     task_key: str
-    department: Literal["orchestrator", "swe", "qa", "security", "devops", "sre", "evaluation"]
+    department: Literal["orchestrator", "architect", "swe", "qa", "security", "reviewer", "devops", "sre", "evaluation"]
     title: str
     depends_on: list[str] = Field(default_factory=list)
     parallel_group: str | None = None
+
+
+class ArchitectureDesign(BaseModel):
+    adr_title: str
+    service_boundaries: list[str]
+    data_model_invariants: list[str]
+    security_boundaries: list[str]
+    risk_tier: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
+    approved_stack: list[str] = Field(default_factory=list)
+
+
+class CodeReviewReport(BaseModel):
+    author_agent_code: str
+    reviewer_agent_code: str
+    independent_review_enforced: bool = True
+    verdict: Literal["APPROVED", "CHANGES_REQUESTED"]
+    checklist_passed: list[str] = Field(default_factory=list)
+    blocking_comments: list[str] = Field(default_factory=list)
+    non_blocking_suggestions: list[str] = Field(default_factory=list)
+    confidence_score: float = 0.95
 
 
 class ExecutionPlan(BaseModel):

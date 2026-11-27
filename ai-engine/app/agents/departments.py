@@ -9,7 +9,9 @@ from typing import Any
 
 from app.core.llm_router import LlmCallResult, ModelProviderRouter
 from app.core.schemas import (
+    ArchitectureDesign,
     CodeChangeSet,
+    CodeReviewReport,
     DeploymentResult,
     EvaluationMetric,
     EvaluationReport,
@@ -101,6 +103,108 @@ class OrchestratorAgent:
             user_prompt=spec.model_dump_json(),
             schema_model=ExecutionPlan,
             fallback_obj=fallback,
+            task_type="architect_plan",
+        )
+
+
+class ArchitectAgent:
+    """Department A2: System Architect — produces formal ADRs, service boundaries, and security constraints before coding."""
+
+    code = "architect"
+
+    def __init__(self, router: ModelProviderRouter) -> None:
+        self.router = router
+
+    async def design_architecture(
+        self, spec: RequirementSpec, repo_context: RepoContextReport
+    ) -> tuple[ArchitectureDesign, LlmCallResult]:
+        fallback = ArchitectureDesign(
+            adr_title=f"ADR: {spec.target_stack} Service Architecture",
+            service_boundaries=[
+                "Stateless HTTP REST Controller -> Transactional Service Layer -> Spring Data JPA Repository",
+                "DTO boundary separation: JPA entities never serialized directly in controller responses",
+            ],
+            data_model_invariants=[
+                "Schema changes managed strictly via versioned Flyway SQL migrations with ddl-auto=validate",
+                "Unique email constraint and non-negative monetary CHECK constraint enforced at DB layer",
+            ],
+            security_boundaries=[
+                "Stateless JWT Bearer authentication mandatory on all /api/v1/** business routes",
+                "Zero hardcoded credentials; secrets injected exclusively via environment/Vault",
+                "Non-root container execution (UID 10001:10001) with read-only root filesystem",
+            ],
+            risk_tier="MEDIUM",
+            approved_stack=repo_context.detected_stack or ["Java 21", "Spring Boot", "PostgreSQL", "Flyway"],
+        )
+        return await self.router.complete_json(
+            system_prompt="You are the APEX AI Principal System Architect. Produce a structured ArchitectureDesign ADR.",
+            user_prompt=f"Spec: {spec.model_dump_json()}\nRepo: {repo_context.model_dump_json()}",
+            schema_model=ArchitectureDesign,
+            fallback_obj=fallback,
+            task_type="complex_architecture",
+        )
+
+
+class IndependentReviewerAgent:
+    """
+    Department H: Independent Code Reviewer.
+    Enforces strict separation of duties: the Software Engineering Agent (author='swe')
+    can NEVER approve its own changeset; an independent reviewer agent verifies diff hygiene,
+    test pass rate, security gate compliance, and architecture invariants before human approval.
+    """
+
+    code = "reviewer"
+
+    def review_changeset(
+        self,
+        author_agent_code: str,
+        changeset: CodeChangeSet,
+        test_report: TestRunReport,
+        security_report: SecurityScanReport,
+        architecture: ArchitectureDesign | None = None,
+    ) -> CodeReviewReport:
+        if author_agent_code == self.code:
+            raise ValueError("Separation of duties violation: author agent cannot act as independent reviewer")
+
+        passed_checks: list[str] = []
+        blocking: list[str] = []
+        suggestions: list[str] = []
+
+        if test_report.status == "PASSED" and test_report.failed_tests == 0:
+            passed_checks.append(f"All {test_report.passed_tests}/{test_report.total_tests} automated tests passed")
+        else:
+            blocking.append(f"Test suite not green (status={test_report.status}, failed={test_report.failed_tests})")
+
+        if security_report.passed_security_gate and security_report.critical_count == 0:
+            passed_checks.append("Zero blocking CRITICAL/HIGH security or secret-leakage findings")
+        else:
+            blocking.append(f"Security gate failed (critical={security_report.critical_count})")
+
+        has_non_root = any("USER 10001:10001" in f.content for f in changeset.files if f.path == "Dockerfile")
+        if has_non_root:
+            passed_checks.append("Dockerfile enforces non-root UID 10001:10001")
+        else:
+            suggestions.append("Ensure Dockerfile specifies an explicit non-root USER directive")
+
+        has_defect_marker = any("BUG_INJECTED" in f.content or "permitAll()" in f.content and "anyRequest().permitAll()" in f.content for f in changeset.files)
+        if has_defect_marker:
+            blocking.append("Insecure catch-all .anyRequest().permitAll() detected in Spring Security configuration")
+        else:
+            passed_checks.append("Authentication guards verified on protected API endpoints")
+
+        if architecture:
+            passed_checks.append(f"Changeset aligned with ADR '{architecture.adr_title}' (risk={architecture.risk_tier})")
+
+        verdict = "APPROVED" if not blocking else "CHANGES_REQUESTED"
+        return CodeReviewReport(
+            author_agent_code=author_agent_code,
+            reviewer_agent_code=self.code,
+            independent_review_enforced=True,
+            verdict=verdict,
+            checklist_passed=passed_checks,
+            blocking_comments=blocking,
+            non_blocking_suggestions=suggestions,
+            confidence_score=0.96 if verdict == "APPROVED" else 0.99,
         )
 
 

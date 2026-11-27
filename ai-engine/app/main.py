@@ -17,6 +17,7 @@ from app.core.schemas import (
     SreInvestigateRequest,
     WorkflowStartCommand,
 )
+from app.evaluation.rag_benchmark import run_100q_rag_benchmark
 from app.evaluation.runner import run_benchmark_suite
 from app.graphs.engineering_workflow import ApexEngineeringWorkflowRunner
 from app.observability.telemetry import configure_observability
@@ -164,3 +165,8 @@ async def sre_investigate(
 @app.get("/api/v1/evaluations/benchmark")
 async def run_benchmark() -> dict[str, Any]:
     return await asyncio.to_thread(run_benchmark_suite)
+
+
+@app.get("/api/v1/rag/benchmark")
+async def run_rag_benchmark() -> dict[str, Any]:
+    return await asyncio.to_thread(run_100q_rag_benchmark)

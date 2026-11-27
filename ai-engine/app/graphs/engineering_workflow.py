@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -8,8 +9,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from app.agents.departments import (
+    ArchitectAgent,
     DevOpsAgent,
     EvaluationAgent,
+    IndependentReviewerAgent,
     OrchestratorAgent,
     QaTestingAgent,
     SecurityAgent,
@@ -21,7 +24,9 @@ from app.core.event_client import ControlPlaneEventClient
 from app.core.llm_router import ModelProviderRouter
 from app.core.schemas import (
     ApprovalResumeCommand,
+    ArchitectureDesign,
     CodeChangeSet,
+    CodeReviewReport,
     DeploymentResult,
     EvaluationReport,
     ExecutionPlan,
@@ -34,6 +39,7 @@ from app.core.schemas import (
     TestRunReport,
     WorkflowStartCommand,
 )
+from app.graphs.checkpointer import DurableSqliteCheckpointer
 from app.mcp.gateway import ApexMcpGateway, McpToolSpec
 from app.rag.engine import HybridRagEngine
 from app.reliability.engine import ExecutionBudget, ReliabilityEngine
@@ -63,10 +69,12 @@ class EngineeringWorkflowState(TypedDict, total=False):
     requirement_spec: dict[str, Any]
     execution_plan: dict[str, Any]
     repo_context: dict[str, Any]
+    architecture_design: dict[str, Any]
     implementation_plan: dict[str, Any]
     changeset: dict[str, Any]
     test_report: dict[str, Any]
     security_report: dict[str, Any]
+    code_review_report: dict[str, Any]
     evaluation_report: dict[str, Any]
     pr_approval_decision: dict[str, Any]
     pr_result: dict[str, Any]
@@ -90,6 +98,7 @@ class ApexEngineeringWorkflowRunner:
         event_client: ControlPlaneEventClient | None = None,
         rag: HybridRagEngine | None = None,
         reliability: ReliabilityEngine | None = None,
+        checkpoint_db_path: str | Path | None = None,
     ) -> None:
         self.settings = get_settings()
         self.event_client = event_client or ControlPlaneEventClient()
@@ -103,15 +112,21 @@ class ApexEngineeringWorkflowRunner:
         self.mcp = ApexMcpGateway(self.reliability, self.enforcer, self.redactor, self.event_client)
 
         self.orchestrator = OrchestratorAgent(self.router)
+        self.architect = ArchitectAgent(self.router)
         self.swe = SoftwareEngineeringAgent(self.router, self.rag, self.enforcer)
         self.qa = QaTestingAgent(self.sandbox)
         self.security = SecurityAgent(self.scanner)
+        self.reviewer = IndependentReviewerAgent()
         self.devops = DevOpsAgent()
         self.sre = SreAgent(self.rag)
         self.evaluator = EvaluationAgent()
 
         self._register_mcp_tools()
-        self.checkpointer = MemorySaver()
+        self.checkpointer = (
+            DurableSqliteCheckpointer(checkpoint_db_path)
+            if checkpoint_db_path is not None
+            else MemorySaver()
+        )
         self.graph = self._compile_graph()
 
     def _register_mcp_tools(self) -> None:
@@ -141,10 +156,12 @@ class ApexEngineeringWorkflowRunner:
         builder.add_node("requirement_analysis", self._node_requirement_analysis)
         builder.add_node("orchestrator_planning", self._node_orchestrator_planning)
         builder.add_node("repository_analysis", self._node_repository_analysis)
+        builder.add_node("architecture_design", self._node_architecture_design)
         builder.add_node("implementation_plan", self._node_implementation_plan)
         builder.add_node("code_generation", self._node_code_generation)
         builder.add_node("unit_and_integration_tests", self._node_tests)
         builder.add_node("security_scanning", self._node_security_scan)
+        builder.add_node("independent_code_review", self._node_independent_review)
         builder.add_node("quality_evaluation", self._node_quality_evaluation)
         builder.add_node("human_approval", self._node_human_approval)
         builder.add_node("github_pull_request", self._node_github_pr)
@@ -154,7 +171,8 @@ class ApexEngineeringWorkflowRunner:
         builder.add_edge(START, "requirement_analysis")
         builder.add_edge("requirement_analysis", "orchestrator_planning")
         builder.add_edge("orchestrator_planning", "repository_analysis")
-        builder.add_edge("repository_analysis", "implementation_plan")
+        builder.add_edge("repository_analysis", "architecture_design")
+        builder.add_edge("architecture_design", "implementation_plan")
         builder.add_edge("implementation_plan", "code_generation")
         builder.add_edge("code_generation", "unit_and_integration_tests")
 
@@ -170,6 +188,15 @@ class ApexEngineeringWorkflowRunner:
         builder.add_conditional_edges(
             "security_scanning",
             self._route_after_security,
+            {
+                "repair": "code_generation",
+                "continue": "independent_code_review",
+                "fail": END,
+            },
+        )
+        builder.add_conditional_edges(
+            "independent_code_review",
+            self._route_after_review,
             {
                 "repair": "code_generation",
                 "continue": "quality_evaluation",
@@ -295,6 +322,27 @@ class ApexEngineeringWorkflowRunner:
         )
         await self._emit_task(state["execution_id"], "REPOSITORY_ANALYSIS", "Repository Hybrid RAG Analysis", repo_ctx.model_dump(), t0)
         return {"current_stage": "REPOSITORY_ANALYSIS", "repo_context": repo_ctx.model_dump()}
+
+    async def _node_architecture_design(self, state: EngineeringWorkflowState) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        self.reliability.record_iteration(state["execution_id"], "ARCHITECTURE_DESIGN")
+        spec = RequirementSpec.model_validate(state["requirement_spec"])
+        repo_ctx = RepoContextReport.model_validate(state["repo_context"])
+        arch, llm_meta = await self.architect.design_architecture(spec, repo_ctx)
+        self.reliability.record_token_and_cost(state["execution_id"], llm_meta.total_tokens, llm_meta.cost_usd)
+        await self._emit_token_usage(state["execution_id"], "architect", llm_meta)
+        await self._emit_task(state["execution_id"], "IMPLEMENTATION_PLAN", "System Architect ADR Design", arch.model_dump(), t0)
+        await self._emit_message(
+            state["execution_id"], "architect",
+            f"Approved ADR '{arch.adr_title}' (risk={arch.risk_tier}).",
+            arch.model_dump(), llm_meta.total_tokens,
+        )
+        return {
+            "current_stage": "ARCHITECTURE_DESIGN",
+            "architecture_design": arch.model_dump(),
+            "total_tokens": state.get("total_tokens", 0) + llm_meta.total_tokens,
+            "total_cost_usd": round(state.get("total_cost_usd", 0.0) + llm_meta.cost_usd, 6),
+        }
 
     async def _node_implementation_plan(self, state: EngineeringWorkflowState) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -429,6 +477,45 @@ class ApexEngineeringWorkflowRunner:
     def _route_after_security(self, state: EngineeringWorkflowState) -> str:
         rep = state.get("security_report", {})
         if rep.get("passed_security_gate", False):
+            return "continue"
+        if state.get("fix_attempts", 0) < state.get("max_fix_attempts", 3):
+            return "repair"
+        return "fail"
+
+    async def _node_independent_review(self, state: EngineeringWorkflowState) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        self.reliability.record_iteration(state["execution_id"], "INDEPENDENT_CODE_REVIEW")
+        cs = CodeChangeSet.model_validate(state["changeset"])
+        tr = TestRunReport.model_validate(state["test_report"])
+        sr = SecurityScanReport.model_validate(state["security_report"])
+        arch = ArchitectureDesign.model_validate(state["architecture_design"]) if state.get("architecture_design") else None
+
+        review: CodeReviewReport = self.reviewer.review_changeset(
+            author_agent_code="swe",
+            changeset=cs,
+            test_report=tr,
+            security_report=sr,
+            architecture=arch,
+        )
+        await self._emit_task(
+            state["execution_id"],
+            "QUALITY_EVALUATION",
+            f"Independent Code Review ({review.verdict})",
+            review.model_dump(),
+            t0,
+        )
+        await self._emit_message(
+            state["execution_id"],
+            "reviewer",
+            f"Independent review verdict: {review.verdict} (author={review.author_agent_code}, reviewer={review.reviewer_agent_code}).",
+            review.model_dump(),
+            0,
+        )
+        return {"current_stage": "INDEPENDENT_CODE_REVIEW", "code_review_report": review.model_dump()}
+
+    def _route_after_review(self, state: EngineeringWorkflowState) -> str:
+        rep = state.get("code_review_report", {})
+        if rep.get("verdict") == "APPROVED":
             return "continue"
         if state.get("fix_attempts", 0) < state.get("max_fix_attempts", 3):
             return "repair"

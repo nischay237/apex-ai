@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Reliability hard limits
-    agent_max_tool_calls: int = 25
-    agent_max_iterations: int = 12
+    agent_max_tool_calls: int = 30
+    agent_max_iterations: int = 20
     agent_max_fix_loops: int = 3
     workflow_max_budget_usd: float = 2.50
     workflow_max_tokens: int = 150000
