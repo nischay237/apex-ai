@@ -1,36 +1,98 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
+@import "./styles/tokens.css";
 
 @theme {
-  --font-sans: "Geist", "Inter", system-ui, -apple-system, sans-serif;
-  --font-display: "Geist", "Bricolage Grotesque", "Inter", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  border-color: var(--border-secondary);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
 }
 
 body {
   font-family: var(--font-sans);
-  background-color: #f7f8fa;
-  color: #0f172a;
+  font-size: 13px;
+  line-height: 1.5;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-.apex-hero-mesh {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.46) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.46) 1px, transparent 1px),
-    radial-gradient(ellipse 58% 78% at 10% 28%, #0f766e 0%, #14b8a6 36%, transparent 72%),
-    radial-gradient(ellipse 54% 66% at 54% 20%, #a7f3d0 0%, #ecfdf5 44%, transparent 76%),
-    radial-gradient(ellipse 50% 62% at 48% 84%, #fef08a 0%, #fef9c3 46%, transparent 76%),
-    radial-gradient(ellipse 56% 74% at 92% 72%, #4338ca 0%, #818cf8 42%, transparent 78%),
-    linear-gradient(132deg, #115e59 0%, #99f6e4 34%, #fef3c7 62%, #6366f1 100%);
-  background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Subtle architectural scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-primary);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* React Flow enterprise dark/light integration */
 .react-flow__node {
   font-family: var(--font-sans);
 }
 
+.react-flow__controls {
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: var(--shadow-elevated);
+}
+
 .react-flow__controls-button {
-  background-color: #ffffff;
-  border-color: #e2e8f0;
-  color: #0f172a;
+  background-color: var(--bg-card);
+  border-bottom: 1px solid var(--border-secondary);
+  color: var(--text-secondary);
+  fill: currentColor;
+}
+
+.react-flow__controls-button:hover {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.react-flow__minimap {
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

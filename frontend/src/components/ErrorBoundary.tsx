@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/Primitives';
 
 interface State {
   hasError: boolean;
@@ -19,20 +20,23 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 space-y-3">
-          <div className="flex items-center gap-2 text-rose-800 font-semibold text-sm">
+        <div
+          role="alert"
+          className="rounded-[10px] border border-[var(--semantic-error-border)] bg-[var(--semantic-error-soft)] p-5 space-y-3"
+        >
+          <div className="flex items-center gap-2 text-[var(--semantic-error)] font-semibold text-[14px]">
             <AlertTriangle className="w-4 h-4" />
-            <span>Console Module Error Caught</span>
+            <span>View failed to render</span>
           </div>
-          <p className="text-xs font-mono text-rose-700">{this.state.errorMessage}</p>
-          <button
-            type="button"
+          <p className="text-[12px] font-mono text-[var(--text-secondary)]">{this.state.errorMessage}</p>
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => this.setState({ hasError: false, errorMessage: '' })}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-xs font-medium text-white cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Retry Module
-          </button>
+            Reload view
+          </Button>
         </div>
       );
     }

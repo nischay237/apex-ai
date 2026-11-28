@@ -1,0 +1,82 @@
+:root,
+[data-theme="dark"] {
+  --bg-primary: #090b10;
+  --bg-secondary: #0e1118;
+  --bg-sidebar: #0b0e14;
+  --bg-card: #11151d;
+  --bg-elevated: #171c26;
+
+  --border-primary: #242b37;
+  --border-secondary: #1d2430;
+
+  --text-primary: #f3f5f8;
+  --text-secondary: #929baa;
+  --text-muted: #687384;
+
+  --accent-primary: #7c8cff;
+  --accent-primary-hover: #6b7cf5;
+  --accent-on-primary: #090b10;
+  --accent-primary-soft: rgba(124, 140, 255, 0.12);
+  --accent-primary-border: rgba(124, 140, 255, 0.28);
+
+  --semantic-success: #35b779;
+  --semantic-success-soft: rgba(53, 183, 121, 0.12);
+  --semantic-success-border: rgba(53, 183, 121, 0.28);
+
+  --semantic-warning: #e8ac4d;
+  --semantic-warning-soft: rgba(232, 172, 77, 0.12);
+  --semantic-warning-border: rgba(232, 172, 77, 0.28);
+
+  --semantic-error: #ef626c;
+  --semantic-error-soft: rgba(239, 98, 108, 0.12);
+  --semantic-error-border: rgba(239, 98, 108, 0.28);
+
+  --semantic-info: #65a9f4;
+  --semantic-info-soft: rgba(101, 169, 244, 0.12);
+  --semantic-info-border: rgba(101, 169, 244, 0.28);
+
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-primary: #f6f7f9;
+  --bg-secondary: #ffffff;
+  --bg-sidebar: #fbfcfd;
+  --bg-card: #ffffff;
+  --bg-elevated: #f1f3f7;
+
+  --border-primary: #dce1ea;
+  --border-secondary: #e7ebf2;
+
+  --text-primary: #11151d;
+  --text-secondary: #515b6d;
+  --text-muted: #768196;
+
+  --accent-primary: #5263e8;
+  --accent-primary-hover: #4252d4;
+  --accent-on-primary: #ffffff;
+  --accent-primary-soft: rgba(82, 99, 232, 0.1);
+  --accent-primary-border: rgba(82, 99, 232, 0.28);
+
+  --semantic-success: #1c8c58;
+  --semantic-success-soft: rgba(28, 140, 88, 0.1);
+  --semantic-success-border: rgba(28, 140, 88, 0.28);
+
+  --semantic-warning: #b87615;
+  --semantic-warning-soft: rgba(184, 118, 21, 0.1);
+  --semantic-warning-border: rgba(184, 118, 21, 0.28);
+
+  --semantic-error: #cf3642;
+  --semantic-error-soft: rgba(207, 54, 66, 0.1);
+  --semantic-error-border: rgba(207, 54, 66, 0.28);
+
+  --semantic-info: #2573ca;
+  --semantic-info-soft: rgba(37, 115, 202, 0.1);
+  --semantic-info-border: rgba(37, 115, 202, 0.28);
+
+  --shadow-elevated: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.12);
+  color-scheme: light;
+}
