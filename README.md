@@ -1,51 +1,99 @@
 # APEX AI — Autonomous Software Engineering & Operations Platform
 
-> Enterprise-grade multi-agent software engineering & operations platform built with controlled autonomy, 9 specialist agent departments, durable LangGraph human-in-the-loop checkpoints, zero-trust isolated sandbox orchestration, transactional outbox + Kafka DLQ, hybrid BM25+vector RAG, 230-case AI evaluation regression gates, and an honest 6-state Engineering Evidence Center.
+APEX AI is a production-oriented autonomous software engineering and operations platform. It combines a multi-tenant **Java 21 / Spring Boot 4.1 Control Plane**, a stateful **Python 3.13 / LangGraph 1.2 AI Execution Engine**, a physically isolated **Sandbox Orchestrator**, and a dark-first **React 19 / TypeScript Enterprise Console**.
 
-[![CI](https://github.com/nischay237/apex-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/nischay237/apex-ai/actions/workflows/ci.yml)
-
----
-
-## Architecture Overview
-
-APEX AI uses a **four-component zero-trust architecture** backed by PostgreSQL 17 + `pgvector`, Redis 7, and Apache Kafka (KRaft):
-
-1. **Control Plane (`backend/`)** — **Java 21 · Spring Boot 4.1.3 · Spring Security 7 (Argon2id + Nimbus JOSE JWT) · Resilience4j · Flyway (`V1`–`V9`) · OpenAPI 3**
-   - Standardized `ApiResponse<T>` envelope, `PageResponse<T>` pagination, 22 strict DTOs, `X-Trace-Id` correlation propagation, structured JSON MDC logging, and HikariCP connection pool tuning.
-   - 6-tier RBAC (`OWNER`, `ADMIN`, `REVIEWER`, `DEVELOPER`, `ENGINEER`, `VIEWER`), refresh-token family reuse detection & family revocation, 5-attempt persistent account lockout, `TenantContext` + direct `organization_id` tenant scoping + PostgreSQL Row-Level Security (`V7`, `V9`).
-   - Fail-fast `SecretStartupValidator`, versioned AES-256-GCM credential rotation, `SsrfUrlValidator`, Resilience4j `CircuitBreaker` + `Bulkhead`, Redis/local tenant cache, Transactional Outbox Relay with exponential backoff + DLQ replay, and 6-state Engineering Evidence Center.
-2. **AI Execution Plane (`ai-engine/`)** — **Python 3.13 · FastAPI · LangGraph 1.2 · Pydantic v2 · MCP Gateway · OpenTelemetry · Langfuse**
-   - **9 Specialist Agent Departments**: Central Orchestrator, **System Architect**, Software Engineer, QA & Testing, Security, **Independent Reviewer** (enforcing strict separation of duties — SWE cannot self-approve), DevOps, SRE, and Evaluation.
-   - **Durable Checkpointing**: `DurableSqliteCheckpointer` (SQLite WAL) + PostgreSQL checkpointer path ensuring paused LangGraph `interrupt()` workflows survive full worker crashes and restarts.
-   - **Hybrid RAG Engine**: Code-aware tokenizer + vector cosine + IDF-weighted BM25 + RRF + cross-signal reranker + incremental commit indexing + mandatory tenant ACL isolation.
-   - **Complexity-Aware Multi-Model Router**: Classifies tasks (`SIMPLE`, `STANDARD`, `SUMMARIZATION`, `CODE_GENERATION`, `CODE_REVIEW`, `COMPLEX_ARCHITECTURE`) across OpenAI, Anthropic, Google Gemini, Ollama, and honest `local-deterministic` offline synthesis with budget enforcement.
-3. **Isolated Sandbox Orchestrator (`sandbox-orchestrator/`)** — **Dedicated Zero-Trust Container Service**
-   - Completely eliminates `/var/run/docker.sock` from `ai-engine` (`SEC-001`).
-   - Enforces separate HMAC-SHA256 authentication, image/executable allowlists, path-traversal & malicious build-script blocking, `--network=none`, `--cap-drop=ALL`, `--read-only`, non-root `10001:10001`, custom default-deny seccomp profile, resource ceilings, optional gVisor (`runsc`), and guaranteed ephemeral workspace cleanup.
-4. **Enterprise Dashboard (`frontend/`)** — **React 19 · TypeScript (zero `any`) · Vite (code-split) · Tailwind CSS v4 · `@xyflow/react` · TanStack Query · Zustand · Recharts**
-   - **19 Production Operational Modules** including live authenticated SSE execution streaming, **RAG Explorer**, **System Health & DLQ Console**, **Engineering Evidence Center** (with downloadable JSON Evidence Packs), `ErrorBoundary`, and `RbacGuard`.
+It is engineered around **controlled autonomy**: deterministic scanners verify code before LLM judgment, untrusted code never touches the application host or Docker socket, and consequential pull requests, staging deployments, and recovery actions pause at durable checkpoints for RBAC-authorized human approval.
 
 ---
 
-## Verified Test & Benchmark Results (Actually Executed)
+## Technology Overview
 
-| Verification Suite | Actual Executed Result | Details |
-| :--- | :---: | :--- |
-| **Control Plane (Java 21 / Spring Boot 4.1.3)** | **16 / 16 Passed** | Auth/Argon2id/Lockout/Reuse-Detection, 11-endpoint Negative Cross-Tenant Isolation, Outbox/DLQ/Idempotency, Evidence Center, Resilience4j CircuitBreaker, Tenant Cache, Crypto Rotation, SSRF, Fail-Fast Secrets |
-| **AI Execution Plane (Python 3.13 / LangGraph)** | **23 / 23 Passed** | 9-Agent Orchestration, SQLite Crash-Restart Recovery, 100Q Hybrid RAG, Complexity Router, Kafka Worker Dedup/DLQ, Unified Tool Auth, Secret Validator, 230-Case Regression Gate |
-| **Sandbox Orchestrator (8 Attack Vectors)** | **10 / 10 Passed** | HMAC Auth + Host FS, Secret Files, Priv-Esc, Network, Fork Bomb, Path Traversal, Resource Exhaustion, Malicious Build Scripts |
-| **AI Evaluation Regression Gate (`230` Cases)** | **`PASSED` (230 / 230)** | Security & PI (110 cases): `F1=1.00, FPR=0.0%` · Hybrid RAG (100Q): `Recall@1=94%, Recall@5=100%, MRR=0.97, 0 leaks` · Routing (20 tasks): `100%` |
-| **Enterprise Dashboard (React 19 / TS / Vite)** | **3 / 3 Passed · Clean Build** | `tsc --noEmit` (0 errors, 0 `any`), Node unit tests, split Vite production build (0 chunks > 500 kB) |
-| **Flagship Happy Path + 9 Failure Demos** | **10 / 10 Verified** | Reproducible via `python scripts/run_flagship_and_failure_demo.py` |
-| **Live Concurrent FastAPI HTTP Load Test** | **700 / 700 (`0%` err)** | RAG Search `2,845 RPS (p95=0.68ms)`, Security Scan `2,656 RPS (p95=0.66ms)` |
-| **Docker / Testcontainers / Live `k6`** | **`NOT EXECUTED` locally** | Docker daemon & `k6` CLI unavailable on Windows dev host; configured for Linux CI runners ([known-limitations.md](docs/known-limitations.md)) |
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | React 19, TypeScript, Vite 6, Tailwind v4, React Router, Radix UI, React Flow, Recharts | 21-route dark-first SaaS console, 18-node Workflow Builder, AST Repo Intelligence Graph, Split/Unified CodeDiff, `Ctrl+K` Command Palette |
+| **Backend** | Java 21, Spring Boot 4.1.3, Spring Security 7, Flyway, Resilience4j | Multi-tenant Control Plane, Argon2id + refresh-family revocation, 6-role RBAC, PostgreSQL RLS, Outbox/DLQ replay, SSE streaming |
+| **AI Orchestration** | LangGraph 1.2, Pydantic | Stateful multi-agent workflows, durable SQLite/Postgres checkpoints, native `interrupt()` human gates |
+| **AI Service** | Python 3.13, FastAPI | 9 specialist agents, Hybrid RAG (Vector + BM25 + RRF + Reranker), AST Repository Intelligence Graph, deterministic SAST/secret/prompt-injection scanners |
+| **Isolation Boundary** | Dedicated `sandbox-orchestrator/` | Zero `docker.sock` in AI Engine; non-root UID `10001`, `--network=none`, `--cap-drop=ALL`, `--read-only`, custom seccomp |
+| **Data & Messaging** | PostgreSQL + pgvector, Redis 7, Apache Kafka KRaft | ACID persistence (Flyway `V1–V9`), semantic retrieval, tenant caching, reliable outbox event delivery |
+| **Observability** | OpenTelemetry, Prometheus, Grafana, Langfuse | Distributed trace IDs, 6 Grafana dashboards, SLO alerts, LLM token & cost attribution |
+| **Quality Assurance** | JUnit 5, Pytest, Node Test, Playwright, Testcontainers | Automated unit, integration, security, RAG, and end-to-end verification |
 
 ---
 
-## Enterprise Documentation Index
+## Interface Preview
 
-- **Architecture & Design**: [System Design](docs/system-design.md) · [Architecture](docs/architecture.md) · [9-Agent Architecture](docs/agent-architecture.md) · [Hybrid RAG Architecture](docs/rag-architecture.md) · [Event-Driven Architecture](docs/event-driven-architecture.md) · [Database Schema](docs/database-schema.md) · [REST API Reference](docs/api-reference.md)
-- **Security & Governance**: [OWASP ASVS 5.0 Matrix](docs/owasp-asvs-5-verification.md) · [Sandbox Architecture](docs/sandbox-architecture.md) · [Secrets Management](docs/secrets-management.md) · [Credential Rotation](docs/credential-rotation.md) · [Threat Model](docs/security-threat-model.md) · [SECURITY.md](SECURITY.md)
-- **Reliability, Observability & Benchmarks**: [SLOs & Observability](docs/slo-and-observability.md) · [Disaster Recovery Runbook](docs/disaster-recovery-runbook.md) · [Testing Strategy](docs/testing-strategy.md) · [Performance Testing](docs/performance-testing.md) · [Benchmarks](docs/benchmarks.md) · [Known Limitations](docs/known-limitations.md)
-- **ADRs (`docs/adr/`)**: [0001](docs/adr/0001-modular-architecture-and-stack.md) · [0002](docs/adr/0002-argon2id-multitenancy-rls.md) · [0003](docs/adr/0003-zero-trust-sandbox-orchestrator.md) · [0004](docs/adr/0004-transactional-outbox-kafka-dlq.md) · [0005](docs/adr/0005-nine-agent-separation-of-duties-and-checkpointer.md) · [0006](docs/adr/0006-hybrid-rag-bm25-reranker.md) · [0007](docs/adr/0007-engineering-evidence-center-six-state-honesty.md)
-- **OSS Governance**: [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+![APEX AI Dark-First Control Plane Workspace](docs/screenshots/apex-dark-console-auth.png)
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    UI["React 19 Enterprise Console<br/>Dark-First · React Flow · SSE"] -->|JWT Bearer| CP["Java 21 Control Plane<br/>RBAC · RLS · Outbox · Resilience4j"]
+    CP -->|JPA| PG[("PostgreSQL + pgvector")]
+    CP --> RD[("Redis 7")]
+    CP -->|Outbox| KF[("Kafka KRaft")]
+    CP -->|HMAC-SHA256| AI["Python 3.13 AI Engine<br/>LangGraph · Hybrid RAG · AST Graph"]
+    AI -->|Separate HMAC| SB["Sandbox Orchestrator<br/>seccomp · --network=none"]
+```
+
+---
+
+## Verified Local Test & Benchmark Results
+
+All counts below were executed directly against this repository (see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOLOGY.md)):
+
+- **Java 21 Control Plane (`mvn test`)**: **16 / 16 passed** (Argon2id auth, 11 negative cross-tenant `404` checks, Outbox/DLQ, Resilience4j, Redis/local cache, 6-state Evidence API).
+- **Python AI Engine (`pytest ai-engine/tests`)**: **25 / 25 passed** (9-agent separation of duties, durable SQLite crash-restart checkpointer, Hybrid RAG 100-Q benchmark `Recall@5=100% / MRR=0.97`, 230-case regression gate `1.00 F1 / 0% FPR`, AST Repository Intelligence Graph & blast-radius impact analysis).
+- **Sandbox Orchestrator (`pytest sandbox-orchestrator/tests`)**: **10 / 10 passed** (`8 / 8` container escape & policy attack vectors blocked).
+- **Frontend (`tsc --noEmit && npm test && npm run build`)**: **0 TypeScript errors**, **5 / 5 unit tests passed**, clean route-split production build.
+- **Flagship & Failure-Mode Runner (`scripts/run_flagship_and_failure_demo.py`)**: **10 / 10 scenarios verified**.
+- **Live HTTP Concurrency Load (`perf/run_live_load_test.py`)**: **700 / 700 requests (`0%` error rate)**.
+
+> **Honest Local Limitations (`NOT_EXECUTED` without Docker / external keys):** PostgreSQL Testcontainers (`PostgresFlywayTestcontainersIT`), live Docker/gVisor container spawning, live `k6` CLI runs, live GitHub PR creation, and live external LLM API calls require Docker Desktop / `k6` / API credentials and are explicitly reported as `NOT_EXECUTED` or `NOT_CONFIGURED` rather than simulated. See [docs/known-limitations.md](docs/known-limitations.md).
+
+---
+
+## Quick Start
+
+### 1. Configure Environment
+```bash
+cp .env.example .env
+# Populate JWT_SECRET, INTERNAL_SERVICE_SECRET, SANDBOX_ORCHESTRATOR_SECRET, and CREDENTIAL_ENCRYPTION_KEY
+```
+
+### 2. Full Stack via Docker Compose
+```bash
+docker compose up --build
+```
+- Frontend Console: `http://localhost:5173`
+- Control Plane API & Swagger: `http://localhost:8080/swagger-ui.html`
+- AI Execution Engine Health: `http://localhost:8000/health`
+
+### 3. Run Local Verification Suites Independently
+```bash
+# Java Control Plane
+mvn -f backend/pom.xml test
+
+# Python AI Engine (including AST Repo Graph & 230-case Eval Gate)
+pytest ai-engine/tests -v
+
+# Isolated Sandbox Orchestrator Security Suite
+pytest sandbox-orchestrator/tests -v
+
+# React 19 Enterprise Frontend
+npm --prefix frontend run typecheck
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+---
+
+## Documentation Index
+
+- **Architecture & Decisions**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) · [docs/system-design.md](docs/system-design.md) · [docs/agent-architecture.md](docs/agent-architecture.md) · [docs/rag-architecture.md](docs/rag-architecture.md) · [docs/event-driven-architecture.md](docs/event-driven-architecture.md)
+- **Engineering & Security**: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) · [docs/FAILURE_RECOVERY.md](docs/FAILURE_RECOVERY.md) · [docs/ENGINEERING_CHALLENGES.md](docs/ENGINEERING_CHALLENGES.md) · [docs/DEVELOPMENT_JOURNEY.md](docs/DEVELOPMENT_JOURNEY.md) · [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
+- **Benchmarks, Testing & Ops**: [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOLOGY.md) · [docs/testing-strategy.md](docs/testing-strategy.md) · [docs/deployment.md](docs/deployment.md) · [docs/disaster-recovery-runbook.md](docs/disaster-recovery-runbook.md) · [docs/known-limitations.md](docs/known-limitations.md)
+- **Status & Governance**: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [ROADMAP.md](ROADMAP.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
