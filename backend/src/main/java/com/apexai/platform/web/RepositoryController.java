@@ -232,4 +232,30 @@ public class RepositoryController {
         ));
         return ApiResponse.ok(raw);
     }
+
+    @GetMapping("/{id}/graph")
+    @Transactional(readOnly = true)
+    public ApiResponse<String> getRepositoryGraph(
+        @PathVariable UUID id,
+        @RequestParam(required = false) String focus,
+        Authentication auth
+    ) {
+        CurrentUser user = jwtService.extractCurrentUser(auth);
+        RepositoryEntity repo = repoRepository.findByIdAndOrganizationId(id, user.organizationId())
+            .orElseThrow(() -> new ApiExceptions.NotFoundException("Repository not found"));
+
+        Map<String, Object> body = focus != null && !focus.isBlank()
+            ? Map.of(
+                "organization_id", user.organizationId().toString(),
+                "repository_id", repo.getId().toString(),
+                "focus_path", focus.trim()
+            )
+            : Map.of(
+                "organization_id", user.organizationId().toString(),
+                "repository_id", repo.getId().toString()
+            );
+
+        String raw = aiEngineClient.postSignedForString("/api/v1/rag/repo-graph", body);
+        return ApiResponse.ok(raw);
+    }
 }

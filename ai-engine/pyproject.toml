@@ -37,7 +37,22 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "bandit>=1.8.0",
+    "ruff>=0.8.0",
+    "mypy>=1.14.0",
 ]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
 
 [tool.setuptools.packages.find]
 where = ["."]

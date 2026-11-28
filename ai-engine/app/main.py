@@ -13,6 +13,7 @@ from app.core.schemas import (
     ApprovalResumeCommand,
     RagIndexRequest,
     RagSearchRequest,
+    RepoGraphRequest,
     SecurityScanApiRequest,
     SreInvestigateRequest,
     WorkflowStartCommand,
@@ -20,6 +21,7 @@ from app.core.schemas import (
 from app.evaluation.rag_benchmark import run_100q_rag_benchmark
 from app.evaluation.runner import run_benchmark_suite
 from app.graphs.engineering_workflow import ApexEngineeringWorkflowRunner
+from app.intelligence.repo_graph import RepositoryGraphStore
 from app.observability.telemetry import configure_observability
 from app.security.engine import SecurityScannerRunner
 
@@ -34,6 +36,7 @@ app = FastAPI(
 obs_status = configure_observability(app)
 workflow_runner = ApexEngineeringWorkflowRunner()
 scanner_runner = SecurityScannerRunner()
+repo_graph_store = RepositoryGraphStore()
 
 WORKFLOW_STARTS = Counter("apex_ai_workflow_starts_total", "Total workflow executions started")
 APPROVAL_RESUMES = Counter("apex_ai_approval_resumes_total", "Total human approval resumes processed")
@@ -118,7 +121,38 @@ async def rag_index(
     files = req.files or {
         "README.md": f"# {req.full_name}\nBranch: {req.branch}\nClone URL: {req.clone_url}\n",
     }
-    return workflow_runner.rag.index_repository(req.organization_id, req.repository_id, files, req.commit_sha)
+    rag_res = workflow_runner.rag.index_repository(req.organization_id, req.repository_id, files, req.commit_sha)
+    graph = repo_graph_store.build_and_store(req.organization_id, req.repository_id, files)
+    return {
+        **rag_res,
+        "graph_nodes": len(graph.nodes),
+        "graph_edges": len(graph.edges),
+        "graph_indexing_status": graph.indexing_status,
+    }
+
+
+@app.post("/api/v1/rag/repo-graph")
+async def rag_repo_graph(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    req = RepoGraphRequest.model_validate_json(raw)
+    if req.files:
+        graph = repo_graph_store.build_and_store(
+            req.organization_id,
+            req.repository_id,
+            req.files,
+            focus_path=req.focus_path,
+        )
+    else:
+        graph = repo_graph_store.get_or_focus(
+            req.organization_id,
+            req.repository_id,
+            focus_path=req.focus_path,
+        )
+    return graph.model_dump()
 
 
 @app.post("/api/v1/rag/search")

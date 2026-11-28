@@ -225,6 +225,13 @@ class RagSearchRequest(BaseModel):
     top_k: int = 6
 
 
+class RepoGraphRequest(BaseModel):
+    organization_id: str
+    repository_id: str
+    files: dict[str, str] | None = None
+    focus_path: str | None = None
+
+
 class SreInvestigateRequest(BaseModel):
     incident_id: str
     organization_id: str
