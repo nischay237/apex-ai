@@ -70,7 +70,7 @@ def deterministic_embed(text: str, dims: int = 128) -> list[float]:
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=False))
 
 
 def detect_language(file_path: str) -> str:

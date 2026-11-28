@@ -45,6 +45,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - name: Lint (Ruff)
+        working-directory: ai-engine
+        run: ruff check app tests
       - name: Run Pytest Suite
         working-directory: ai-engine
         run: pytest -v
@@ -71,7 +74,7 @@ jobs:
         run: pytest tests/test_sandbox_security.py -v
 
   frontend-verify:
-    name: Enterprise Dashboard (React 19 + TypeScript + Vitest + Vite)
+    name: Enterprise Console (React 19 + TypeScript + Node tests + Vite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

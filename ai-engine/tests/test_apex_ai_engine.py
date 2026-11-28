@@ -31,7 +31,6 @@ from app.security.engine import (
     PromptInjectionDetector,
     SecretRedactor,
     SecurityPolicyViolationError,
-    SecurityScannerRunner,
     ToolPermissionEnforcer,
 )
 

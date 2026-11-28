@@ -10,7 +10,6 @@ from app.core.config import get_settings
 from app.intelligence.repo_graph import RepositoryGraphAnalyzer
 from app.main import app
 
-
 SAMPLE_REPO_FILES = {
     "backend/src/main/java/com/acme/auth/JwtService.java": """
 package com.acme.auth;
