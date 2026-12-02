@@ -5,8 +5,8 @@ Java 21, Maven 3.9+, Python 3.11+ (3.13 used in CI), Node 22, Docker (optional, 
 
 ## Run each service
 ```bash
-# Control Plane (profile `test` uses in-memory H2; default uses PostgreSQL)
-mvn -f backend/pom.xml spring-boot:run
+# Control Plane (local H2 without Docker/Postgres; use spring-boot:run for PostgreSQL)
+mvn -f backend/pom.xml spring-boot:test-run -Dspring-boot.run.profiles=test
 
 # AI Engine
 cd ai-engine && python -m venv .venv && . .venv/bin/activate

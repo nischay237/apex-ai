@@ -100,12 +100,12 @@ export function MetricCard({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={clsx(
-        'text-left w-full rounded-[10px] border border-[var(--border-secondary)] bg-[var(--bg-card)] p-4 transition-colors',
+        'text-left w-full h-full flex flex-col justify-between rounded-[10px] border border-[var(--border-secondary)] bg-[var(--bg-card)] p-4 transition-colors',
         onClick && 'hover:border-[var(--border-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer'
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[var(--text-secondary)]">{label}</span>
+        <span className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">{label}</span>
         <span className={clsx('w-1.5 h-1.5 rounded-full shrink-0', dotColor)} aria-hidden="true" />
       </div>
       <div className="mt-2 flex items-baseline justify-between gap-2">
@@ -303,7 +303,7 @@ export function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex items-center gap-1 border-b border-[var(--border-secondary)] overflow-x-auto"
+      className="flex flex-wrap items-center gap-x-1 gap-y-0.5 border-b border-[var(--border-secondary)]"
     >
       {tabs.map((tab) => {
         const active = tab.id === value;
@@ -315,7 +315,7 @@ export function Tabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={clsx(
-              'relative px-3 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-2 cursor-pointer',
+              'relative px-2.5 py-2 text-[12.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 cursor-pointer',
               active
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

@@ -1,4 +1,5 @@
 import React from 'react';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import {
   Activity,
   BarChart3,
@@ -217,13 +218,13 @@ export function AppSidebar({
                   ? openIncidents
                   : 0;
 
-              return (
+              const button = (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveRoute(item.id)}
-                  title={collapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   className={clsx(
                     'w-full flex items-center rounded-[7px] text-[13px] transition-colors cursor-pointer',
                     collapsed ? 'justify-center px-0 py-2 relative' : 'justify-between px-2.5 py-1.5 gap-2',
@@ -262,6 +263,23 @@ export function AppSidebar({
                     />
                   )}
                 </button>
+              );
+
+              if (!collapsed) return button;
+
+              return (
+                <Tooltip.Root key={item.id} delayDuration={150}>
+                  <Tooltip.Trigger asChild>{button}</Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Content
+                      side="right"
+                      sideOffset={8}
+                      className="z-50 px-2.5 py-1 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-primary)] shadow-md"
+                    >
+                      {item.label}
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
               );
             })}
           </div>
@@ -331,7 +349,7 @@ export function AppSidebar({
   );
 
   return (
-    <>
+    <Tooltip.Provider>
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={clsx(
@@ -353,6 +371,6 @@ export function AppSidebar({
           <aside className="w-[248px] h-full">{renderSidebarBody(false)}</aside>
         </div>
       )}
-    </>
+    </Tooltip.Provider>
   );
 }

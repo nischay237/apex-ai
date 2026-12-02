@@ -23,6 +23,8 @@ It is engineered around **controlled autonomy**: deterministic scanners verify c
 
 ## Interface Preview
 
+![APEX AI Dark-First Overview Dashboard](docs/screenshots/apex-dashboard-dark.png)
+
 ![APEX AI Dark-First Control Plane Workspace](docs/screenshots/apex-dark-console-auth.png)
 
 ---
@@ -96,4 +98,4 @@ npm --prefix frontend run build
 - **Architecture & Decisions**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) · [docs/system-design.md](docs/system-design.md) · [docs/agent-architecture.md](docs/agent-architecture.md) · [docs/rag-architecture.md](docs/rag-architecture.md) · [docs/event-driven-architecture.md](docs/event-driven-architecture.md)
 - **Engineering & Security**: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) · [docs/FAILURE_RECOVERY.md](docs/FAILURE_RECOVERY.md) · [docs/ENGINEERING_CHALLENGES.md](docs/ENGINEERING_CHALLENGES.md) · [docs/DEVELOPMENT_JOURNEY.md](docs/DEVELOPMENT_JOURNEY.md) · [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
 - **Benchmarks, Testing & Ops**: [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOLOGY.md) · [docs/testing-strategy.md](docs/testing-strategy.md) · [docs/deployment.md](docs/deployment.md) · [docs/disaster-recovery-runbook.md](docs/disaster-recovery-runbook.md) · [docs/known-limitations.md](docs/known-limitations.md)
-- **Status & Governance**: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [ROADMAP.md](ROADMAP.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
+- **Status & Governance**: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) · [ROADMAP.md](ROADMAP.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE)

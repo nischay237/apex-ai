@@ -135,7 +135,7 @@ export function OverviewPage() {
         <MetricCard
           label="Failed Executions"
           value={m.failedExecutions}
-          sublabel={`${m.blockingSecurityFindings} blocking security · ${m.openIncidents} open incidents`}
+          sublabel={`${m.blockingSecurityFindings} security · ${m.openIncidents} open incidents`}
           tone={m.failedExecutions > 0 ? 'error' : 'neutral'}
           onClick={() => setActiveRoute('executions')}
         />

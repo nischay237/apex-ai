@@ -468,9 +468,9 @@ export function WorkflowBuilderPage() {
           </div>
 
           {/* 3-Column Visual Editor: Node Library | React Flow Canvas | Node & Graph Inspector */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="grid grid-cols-1 xl:grid-cols-[204px_minmax(0,1fr)_280px] gap-4">
             {/* Left: Searchable 18-Node Library */}
-            <Card className="xl:col-span-2 space-y-2.5" padding="sm">
+            <Card className="space-y-2.5" padding="sm">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Node Library (18)
               </div>
@@ -503,7 +503,7 @@ export function WorkflowBuilderPage() {
             </Card>
 
             {/* Center: Interactive Canvas */}
-            <div className="xl:col-span-7">
+            <div className="min-w-0">
               <WorkflowCanvas
                 nodes={decoratedNodes}
                 edges={decoratedEdges}
@@ -515,7 +515,7 @@ export function WorkflowBuilderPage() {
             </div>
 
             {/* Right: Node Configuration & Validation Panel */}
-            <Card className="xl:col-span-3 space-y-4" padding="md">
+            <Card className="space-y-4" padding="md">
               {selectedNode ? (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
