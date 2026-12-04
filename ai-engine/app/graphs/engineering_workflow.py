@@ -36,6 +36,7 @@ from app.core.schemas import (
     WorkflowStartCommand,
 )
 from app.graphs.checkpointer import DurableSqliteCheckpointer
+from app.intelligence.repo_graph import RepositoryGraphAnalyzer
 from app.mcp.gateway import ApexMcpGateway, McpToolSpec
 from app.observability.telemetry import build_langgraph_callbacks
 from app.rag.engine import HybridRagEngine
@@ -108,6 +109,7 @@ class ApexEngineeringWorkflowRunner:
         self.router = ModelProviderRouter()
         self.sandbox = DockerSandboxRunner()
         self.scanner = SecurityScannerRunner()
+        self.repo_graph = RepositoryGraphAnalyzer()
         self.mcp = ApexMcpGateway(self.reliability, self.enforcer, self.redactor, self.event_client)
 
         self.orchestrator = OrchestratorAgent(self.router)
@@ -569,12 +571,23 @@ class ApexEngineeringWorkflowRunner:
         sr = SecurityScanReport.model_validate(state["security_report"])
         arch = ArchitectureDesign.model_validate(state["architecture_design"]) if state.get("architecture_design") else None
 
+        changeset_files = {f.path: f.content for f in cs.files}
+        changeset_graph = self.repo_graph.analyze(
+            state["organization_id"],
+            state.get("repository_id") or state["execution_id"],
+            changeset_files,
+            commit_sha=cs.commit_sha,
+        )
         review: CodeReviewReport = self.reviewer.review_changeset(
             author_agent_code="swe",
             changeset=cs,
             test_report=tr,
             security_report=sr,
             architecture=arch,
+            repo_graph_report={
+                "circular_dependencies": changeset_graph.circular_dependencies,
+                "breaking_api_changes": [b.model_dump() for b in changeset_graph.breaking_api_changes],
+            },
         )
         self.reliability.record_decision(
             state["execution_id"],

@@ -122,12 +122,16 @@ async def rag_index(
         "README.md": f"# {req.full_name}\nBranch: {req.branch}\nClone URL: {req.clone_url}\n",
     }
     rag_res = workflow_runner.rag.index_repository(req.organization_id, req.repository_id, files, req.commit_sha)
-    graph = repo_graph_store.build_and_store(req.organization_id, req.repository_id, files)
+    graph = repo_graph_store.build_and_store(
+        req.organization_id, req.repository_id, files, commit_sha=req.commit_sha
+    )
     return {
         **rag_res,
         "graph_nodes": len(graph.nodes),
         "graph_edges": len(graph.edges),
         "graph_indexing_status": graph.indexing_status,
+        "circular_dependencies_count": len(graph.circular_dependencies),
+        "breaking_api_changes_count": len(graph.breaking_api_changes),
     }
 
 
