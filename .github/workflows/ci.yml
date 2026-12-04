@@ -34,6 +34,11 @@ jobs:
       - name: Run Maven Unit, Security, Multitenancy & Outbox Tests
         working-directory: backend
         run: mvn -B test
+      - name: Run PostgreSQL 17 + Flyway Testcontainers Integration Test
+        working-directory: backend
+        env:
+          ENABLE_DOCKER_TESTS: "true"
+        run: mvn -B test -Dtest=PostgresFlywayTestcontainersIT
       - name: Package Control Plane JAR
         working-directory: backend
         run: mvn -B package -DskipTests

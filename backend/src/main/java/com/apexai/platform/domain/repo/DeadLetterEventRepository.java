@@ -7,4 +7,5 @@ import java.util.UUID;
 
 public interface DeadLetterEventRepository extends JpaRepository<DeadLetterEventEntity, UUID> {
     List<DeadLetterEventEntity> findTop100ByOrderByCreatedAtDesc();
+    long countByReplayedAtIsNull();
 }

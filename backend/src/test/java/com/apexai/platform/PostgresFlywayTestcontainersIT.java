@@ -14,13 +14,18 @@ import org.testcontainers.utility.DockerImageName;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Verifies all V1-V5 Flyway migrations (including pgvector HNSW & tsvector GIN indexes)
+ * Verifies all V1-V10 Flyway migrations (including pgvector HNSW, tsvector GIN, RLS & composite indexes)
  * against a real PostgreSQL 17 + pgvector container when ENABLE_DOCKER_TESTS=true.
  */
 @SpringBootTest(properties = {
     "spring.flyway.enabled=true",
     "spring.jpa.hibernate.ddl-auto=validate",
-    "spring.autoconfigure.exclude=org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration,org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration"
+    "spring.autoconfigure.exclude=org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration,org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration",
+    "apex.env=test",
+    "apex.ai-engine-url=",
+    "apex.internal-service-secret=apex-testcontainers-internal-hmac-secret-32bytes",
+    "apex.jwt.signing-secret=apex-testcontainers-jwt-signing-secret-minimum-32-bytes",
+    "apex.encryption.key=apex-testcontainers-aes-256-key-32b"
 })
 @EnabledIfEnvironmentVariable(named = "ENABLE_DOCKER_TESTS", matches = "true")
 @Testcontainers(disabledWithoutDocker = true)
@@ -39,11 +44,17 @@ class PostgresFlywayTestcontainersIT {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void allTwentyCoreTablesAndPgvectorExtensionAreMigrated() {
+    void allCoreTablesPgvectorExtensionAndV10IndexesAreMigrated() {
         Integer tableCount = jdbcTemplate.queryForObject(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'apex'",
             Integer.class
         );
         assertThat(tableCount).isGreaterThanOrEqualTo(20);
+
+        Integer v10IdxCount = jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM pg_indexes WHERE schemaname = 'apex' AND indexname = 'idx_dlq_unreplayed'",
+            Integer.class
+        );
+        assertThat(v10IdxCount).isEqualTo(1);
     }
 }

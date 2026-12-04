@@ -5,6 +5,9 @@ import com.apexai.platform.domain.entity.DeadLetterEventEntity;
 import com.apexai.platform.domain.entity.OutboxEventEntity;
 import com.apexai.platform.domain.repo.DeadLetterEventRepository;
 import com.apexai.platform.domain.repo.OutboxEventRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -19,7 +22,7 @@ import java.util.UUID;
 
 /**
  * Transactional Outbox Relay publishing durable domain commands to Apache Kafka
- * with exponential backoff retries and Dead-Letter Queue (DLQ) persistence.
+ * with exponential backoff retries, Dead-Letter Queue (DLQ) persistence, and Micrometer queue metrics.
  */
 @Service
 public class OutboxRelayService {
@@ -39,17 +42,44 @@ public class OutboxRelayService {
     private final DeadLetterEventRepository dlqRepository;
     private final ApexProperties properties;
     private final ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider;
+    private final Counter publishedCounter;
+    private final Counter retriedCounter;
+    private final Counter deadLetteredCounter;
 
     public OutboxRelayService(
         OutboxEventRepository outboxRepository,
         DeadLetterEventRepository dlqRepository,
         ApexProperties properties,
-        ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider
+        ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider,
+        ObjectProvider<MeterRegistry> meterRegistryProvider
     ) {
         this.outboxRepository = outboxRepository;
         this.dlqRepository = dlqRepository;
         this.properties = properties;
         this.kafkaTemplateProvider = kafkaTemplateProvider;
+
+        MeterRegistry registry = meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null;
+        if (registry != null) {
+            this.publishedCounter = Counter.builder("apex.outbox.published.total")
+                .description("Total transactional outbox events successfully published")
+                .register(registry);
+            this.retriedCounter = Counter.builder("apex.outbox.retried.total")
+                .description("Total transactional outbox publish retries scheduled")
+                .register(registry);
+            this.deadLetteredCounter = Counter.builder("apex.outbox.dead_lettered.total")
+                .description("Total transactional outbox events moved to DLQ")
+                .register(registry);
+            Gauge.builder("apex.outbox.pending.backlog", outboxRepository, repo -> repo.countByStatus("PENDING"))
+                .description("Current count of pending transactional outbox events")
+                .register(registry);
+            Gauge.builder("apex.outbox.dlq.backlog", dlqRepository, DeadLetterEventRepository::countByReplayedAtIsNull)
+                .description("Current count of un-replayed dead-letter queue events")
+                .register(registry);
+        } else {
+            this.publishedCounter = null;
+            this.retriedCounter = null;
+            this.deadLetteredCounter = null;
+        }
     }
 
     @Scheduled(fixedDelayString = "${apex.outbox.poll-ms:5000}")
@@ -82,6 +112,9 @@ public class OutboxRelayService {
                 event.setLastError(null);
                 outboxRepository.save(event);
                 published++;
+                if (publishedCounter != null) {
+                    publishedCounter.increment();
+                }
             } catch (Exception ex) {
                 int nextRetry = event.getRetryCount() + 1;
                 event.setRetryCount(nextRetry);
@@ -100,6 +133,9 @@ public class OutboxRelayService {
                     dlq.setRetryCount(nextRetry);
                     dlqRepository.save(dlq);
                     deadLettered++;
+                    if (deadLetteredCounter != null) {
+                        deadLetteredCounter.increment();
+                    }
 
                     // Best-effort secondary publish to Kafka DLQ topic when Kafka is active
                     if (properties.kafka().enabled()) {
@@ -119,6 +155,9 @@ public class OutboxRelayService {
                     event.setNextAttemptAt(Instant.now().plusSeconds(backoffSeconds));
                     outboxRepository.save(event);
                     retried++;
+                    if (retriedCounter != null) {
+                        retriedCounter.increment();
+                    }
                     log.warn("Outbox event {} failed (attempt {}/{}), next retry in {}s: {}",
                         event.getId(), nextRetry, MAX_RETRIES, backoffSeconds, event.getLastError());
                 }

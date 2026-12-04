@@ -9,4 +9,5 @@ import java.util.UUID;
 public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, UUID> {
     List<OutboxEventEntity> findTop50ByStatusOrderByCreatedAtAsc(String status);
     List<OutboxEventEntity> findTop50ByStatusAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(String status, Instant now);
+    long countByStatus(String status);
 }
