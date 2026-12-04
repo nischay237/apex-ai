@@ -161,9 +161,9 @@ jobs:
           curl -fsSL "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64" -o /tmp/osv-scanner
           chmod +x /tmp/osv-scanner
           set +e
-          /tmp/osv-scanner scan source --format=json --output=osv-report.json \
+          /tmp/osv-scanner scan source --format=json --output-file=osv-report.json \
             -L backend/pom.xml \
-            -L ai-engine/requirements.lock \
+            -L requirements.txt:ai-engine/requirements.lock \
             -L sandbox-orchestrator/requirements.txt \
             -L frontend/package-lock.json
           OSV_RC=$?

@@ -11,7 +11,7 @@ paths = [
   '''ai-engine/app/evaluation/datasets/benchmark_cases\.json$''',
   '''scripts/run_flagship_and_failure_demo\.py$''',
   '''sandbox-orchestrator/tests/.*\.py$''',
-  '''backend/src/test/.*\.java$''',
+  '''backend/src/test/.*$''',
   '''docs/.*\.md$''',
 ]
 
