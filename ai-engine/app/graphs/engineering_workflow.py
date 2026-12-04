@@ -576,6 +576,14 @@ class ApexEngineeringWorkflowRunner:
             security_report=sr,
             architecture=arch,
         )
+        self.reliability.record_decision(
+            state["execution_id"],
+            "INDEPENDENT_CODE_REVIEW",
+            "reviewer",
+            review.verdict,
+            f"deterministic_gates={review.deterministic_gates_passed}, line_comments={len(review.line_comments)}",
+            {"category_scores": review.category_scores},
+        )
         await self._emit_task(
             state["execution_id"],
             "QUALITY_EVALUATION",

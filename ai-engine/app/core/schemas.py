@@ -56,14 +56,28 @@ class ArchitectureDesign(BaseModel):
     approved_stack: list[str] = Field(default_factory=list)
 
 
+class CodeReviewComment(BaseModel):
+    file_path: str
+    line_number: int = Field(ge=1)
+    severity: Literal["BLOCKING", "WARNING", "SUGGESTION"]
+    category: Literal["ARCHITECTURE", "SECURITY", "PERFORMANCE", "MAINTAINABILITY", "TESTING"]
+    rule_id: str
+    message: str
+    suggested_patch: str | None = None
+
+
 class CodeReviewReport(BaseModel):
     author_agent_code: str
     reviewer_agent_code: str
     independent_review_enforced: bool = True
     verdict: Literal["APPROVED", "CHANGES_REQUESTED"]
+    deterministic_gates_passed: bool = True
     checklist_passed: list[str] = Field(default_factory=list)
     blocking_comments: list[str] = Field(default_factory=list)
     non_blocking_suggestions: list[str] = Field(default_factory=list)
+    line_comments: list[CodeReviewComment] = Field(default_factory=list)
+    category_scores: dict[str, float] = Field(default_factory=dict)
+    decision_trace: list[str] = Field(default_factory=list)
     confidence_score: float = 0.95
 
 

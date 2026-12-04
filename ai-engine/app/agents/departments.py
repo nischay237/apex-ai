@@ -3,6 +3,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from app.core.llm_router import LlmCallResult, ModelProviderRouter
 from app.core.schemas import (
     ArchitectureDesign,
     CodeChangeSet,
+    CodeReviewComment,
     CodeReviewReport,
     DeploymentResult,
     EvaluationMetric,
@@ -148,8 +150,9 @@ class IndependentReviewerAgent:
     """
     Department H: Independent Code Reviewer.
     Enforces strict separation of duties: the Software Engineering Agent (author='swe')
-    can NEVER approve its own changeset; an independent reviewer agent verifies diff hygiene,
-    test pass rate, security gate compliance, and architecture invariants before human approval.
+    can NEVER approve its own changeset; an independent reviewer agent performs line-level
+    architecture, security, performance, maintainability, and test-gate verification
+    with concrete patch suggestions before any change can reach human approval.
     """
 
     code = "reviewer"
@@ -161,48 +164,299 @@ class IndependentReviewerAgent:
         test_report: TestRunReport,
         security_report: SecurityScanReport,
         architecture: ArchitectureDesign | None = None,
+        repo_graph_report: dict | None = None,
     ) -> CodeReviewReport:
-        if author_agent_code == self.code:
+        if author_agent_code.strip().lower() == self.code:
             raise ValueError("Separation of duties violation: author agent cannot act as independent reviewer")
 
         passed_checks: list[str] = []
         blocking: list[str] = []
         suggestions: list[str] = []
+        line_comments: list[CodeReviewComment] = []
+        decision_trace: list[str] = [
+            f"Separation of duties verified: author='{author_agent_code}' != reviewer='{self.code}'"
+        ]
 
-        if test_report.status == "PASSED" and test_report.failed_tests == 0:
+        # 1. Deterministic test & security policy gates (mandatory prerequisite for APPROVED)
+        tests_green = test_report.status == "PASSED" and test_report.failed_tests == 0
+        if tests_green:
             passed_checks.append(f"All {test_report.passed_tests}/{test_report.total_tests} automated tests passed")
         else:
-            blocking.append(f"Test suite not green (status={test_report.status}, failed={test_report.failed_tests})")
+            msg = f"Test suite not green (status={test_report.status}, failed={test_report.failed_tests})"
+            blocking.append(msg)
+            decision_trace.append(f"GATE_BLOCKED[TESTING]: {msg}")
 
-        if security_report.passed_security_gate and security_report.critical_count == 0:
+        security_green = security_report.passed_security_gate and security_report.critical_count == 0
+        if security_green:
             passed_checks.append("Zero blocking CRITICAL/HIGH security or secret-leakage findings")
         else:
-            blocking.append(f"Security gate failed (critical={security_report.critical_count})")
+            msg = f"Security gate failed (critical={security_report.critical_count}, high={security_report.high_count})"
+            blocking.append(msg)
+            decision_trace.append(f"GATE_BLOCKED[SECURITY]: {msg}")
+            for finding in security_report.findings:
+                if finding.blocking and finding.file_path:
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=finding.file_path,
+                            line_number=max(1, finding.line_number or 1),
+                            severity="BLOCKING",
+                            category="SECURITY",
+                            rule_id=finding.rule_id,
+                            message=f"{finding.title}: {finding.description}",
+                            suggested_patch=finding.remediation,
+                        )
+                    )
 
-        has_non_root = any("USER 10001:10001" in f.content for f in changeset.files if f.path == "Dockerfile")
-        if has_non_root:
+        # 2. Line-by-line inspection across architecture, security, performance & maintainability
+        has_test_files = False
+        has_non_root_dockerfile = False
+        has_dockerfile = False
+
+        for gf in changeset.files:
+            lower_path = gf.path.lower()
+            if "test" in lower_path:
+                has_test_files = True
+            if gf.path == "Dockerfile" or lower_path.endswith("/dockerfile"):
+                has_dockerfile = True
+                if "USER 10001:10001" in gf.content or re.search(r"(?m)^USER\s+(?!root\b|0\b)\S+", gf.content):
+                    has_non_root_dockerfile = True
+                else:
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=max(1, len(gf.content.splitlines())),
+                            severity="SUGGESTION",
+                            category="SECURITY",
+                            rule_id="REV-DOCKER-NONROOT",
+                            message="Dockerfile should declare an explicit non-root USER directive.",
+                            suggested_patch="USER 10001:10001",
+                        )
+                    )
+
+            lines = gf.content.splitlines()
+            if len(lines) > 400:
+                line_comments.append(
+                    CodeReviewComment(
+                        file_path=gf.path,
+                        line_number=1,
+                        severity="WARNING",
+                        category="MAINTAINABILITY",
+                        rule_id="REV-FILE-LENGTH",
+                        message=f"File has {len(lines)} lines (>400); consider decomposing into cohesive modules.",
+                        suggested_patch="Split business logic and transport/serialization helpers into separate classes.",
+                    )
+                )
+
+            in_loop = False
+            for idx, raw_line in enumerate(lines, start=1):
+                line = raw_line.strip()
+                if re.search(r"\b(for|while)\s*\(", line) or re.match(r"^(for|while)\s+", line):
+                    in_loop = True
+                elif line == "}":
+                    in_loop = False
+
+                # Security checks
+                if "BUG_INJECTED" in line or "anyRequest().permitAll()" in line:
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="BLOCKING",
+                            category="SECURITY",
+                            rule_id="REV-SEC-PERMIT-ALL",
+                            message="Insecure catch-all authorization bypass (.anyRequest().permitAll()) detected.",
+                            suggested_patch=raw_line.replace(".anyRequest().permitAll()", ".anyRequest().authenticated()"),
+                        )
+                    )
+                if re.search(r'(?i)(SELECT|UPDATE|DELETE)\s+[^"\']*"\s*\+\s*\w+', raw_line) or re.search(
+                    r'(?i)f["\'](SELECT|UPDATE|DELETE)\s+.*\{', raw_line
+                ):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="BLOCKING",
+                            category="SECURITY",
+                            rule_id="REV-SEC-SQLI",
+                            message="Dynamic SQL string interpolation detected; vulnerable to SQL injection.",
+                            suggested_patch="Use parameterized queries / Spring Data JPA @Query with bound :param placeholders.",
+                        )
+                    )
+                if re.search(r"\b(eval|exec)\s*\(|Runtime\.getRuntime\(\)\.exec\(", raw_line) and "test" not in lower_path:
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="BLOCKING",
+                            category="SECURITY",
+                            rule_id="REV-SEC-DYN-EXEC",
+                            message="Dynamic code/process execution detected in application source.",
+                            suggested_patch="Replace dynamic execution with a static allowlist dispatch map or safe parser.",
+                        )
+                    )
+
+                # Architecture & production safety checks
+                if lower_path.endswith((".yml", ".yaml")) and re.search(r"ddl-auto\s*:\s*(create|create-drop|update)\b", line):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="BLOCKING",
+                            category="ARCHITECTURE",
+                            rule_id="REV-ARCH-DDL-AUTO",
+                            message="Hibernate ddl-auto mutates schema directly; unsafe for production with Flyway.",
+                            suggested_patch="ddl-auto: validate",
+                        )
+                    )
+                if lower_path.endswith("controller.java") and re.search(r"\bimport\s+[\w.]+\.repository\.", line):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="WARNING",
+                            category="ARCHITECTURE",
+                            rule_id="REV-ARCH-LAYER-LEAK",
+                            message="Controller imports Repository directly, bypassing the Service transaction boundary.",
+                            suggested_patch="Inject the corresponding *Service bean instead of accessing *Repository directly.",
+                        )
+                    )
+
+                # Performance checks
+                if in_loop and re.search(r"\.(findAll|findById|executeQuery)\s*\(", raw_line):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="WARNING",
+                            category="PERFORMANCE",
+                            rule_id="REV-PERF-N-PLUS-ONE",
+                            message="Potential N+1 database query executed inside a loop.",
+                            suggested_patch="Batch load records using findAllById(...) or a JOIN FETCH query outside the loop.",
+                        )
+                    )
+                if re.search(r"\b(Thread\.sleep|time\.sleep)\s*\(", raw_line) and "test" not in lower_path:
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="WARNING",
+                            category="PERFORMANCE",
+                            rule_id="REV-PERF-BLOCKING-SLEEP",
+                            message="Blocking sleep call inside application runtime path degrades worker throughput.",
+                            suggested_patch="Use non-blocking asyncio.sleep(...) or scheduled backoff executor.",
+                        )
+                    )
+                if re.search(r"(?i)\bSELECT\s+\*\s+FROM\b", raw_line):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="SUGGESTION",
+                            category="PERFORMANCE",
+                            rule_id="REV-PERF-SELECT-STAR",
+                            message="Avoid SELECT *; project explicit columns for schema stability and index coverage.",
+                            suggested_patch="Replace SELECT * with the explicit required column list.",
+                        )
+                    )
+
+                # Maintainability checks
+                if re.search(r"catch\s*\([^)]+\)\s*\{\s*\}", raw_line) or re.search(r"except\s+Exception\s*:\s*pass\b", line):
+                    line_comments.append(
+                        CodeReviewComment(
+                            file_path=gf.path,
+                            line_number=idx,
+                            severity="WARNING",
+                            category="MAINTAINABILITY",
+                            rule_id="REV-MAINT-EMPTY-CATCH",
+                            message="Silent exception swallowing hides runtime failures and breaks incident triage.",
+                            suggested_patch="Log structured exception context or rethrow a domain-specific error.",
+                        )
+                    )
+
+        # 3. Repository intelligence graph checks (circular dependencies / breaking API changes)
+        if repo_graph_report:
+            for cycle in repo_graph_report.get("circular_dependencies", []) or []:
+                cycle_desc = " -> ".join(cycle) if isinstance(cycle, list) else str(cycle)
+                line_comments.append(
+                    CodeReviewComment(
+                        file_path=cycle[0] if isinstance(cycle, list) and cycle else "repository",
+                        line_number=1,
+                        severity="BLOCKING",
+                        category="ARCHITECTURE",
+                        rule_id="REV-ARCH-CIRCULAR-DEP",
+                        message=f"Circular dependency introduced: {cycle_desc}",
+                        suggested_patch="Extract shared contract/interface into a lower-level module to break the cycle.",
+                    )
+                )
+            for brk in repo_graph_report.get("breaking_api_changes", []) or []:
+                line_comments.append(
+                    CodeReviewComment(
+                        file_path=str(brk.get("file_path", "repository")),
+                        line_number=max(1, int(brk.get("line_number", 1))),
+                        severity="BLOCKING",
+                        category="ARCHITECTURE",
+                        rule_id="REV-ARCH-BREAKING-API",
+                        message=f"Breaking public API change: {brk.get('symbol', 'unknown')} ({brk.get('reason', 'signature changed')})",
+                        suggested_patch="Maintain backwards-compatible overload or bump API version (/api/v2/...) with deprecation notice.",
+                    )
+                )
+
+        if not has_test_files:
+            line_comments.append(
+                CodeReviewComment(
+                    file_path=changeset.files[0].path if changeset.files else "tests",
+                    line_number=1,
+                    severity="WARNING",
+                    category="TESTING",
+                    rule_id="REV-TEST-MISSING",
+                    message="Changeset includes no automated test file updates.",
+                    suggested_patch="Add unit/regression tests covering new behavior and edge cases.",
+                )
+            )
+
+        # Aggregate findings into summary lists & per-category scores
+        for c in line_comments:
+            rendered = f"[{c.category}:{c.rule_id}] {c.file_path}:{c.line_number} — {c.message}"
+            if c.severity == "BLOCKING":
+                blocking.append(rendered)
+            else:
+                suggestions.append(rendered)
+
+        if has_dockerfile and has_non_root_dockerfile:
             passed_checks.append("Dockerfile enforces non-root UID 10001:10001")
-        else:
-            suggestions.append("Ensure Dockerfile specifies an explicit non-root USER directive")
-
-        has_defect_marker = any("BUG_INJECTED" in f.content or "permitAll()" in f.content and "anyRequest().permitAll()" in f.content for f in changeset.files)
-        if has_defect_marker:
-            blocking.append("Insecure catch-all .anyRequest().permitAll() detected in Spring Security configuration")
-        else:
+        if not any(c.rule_id == "REV-SEC-PERMIT-ALL" for c in line_comments):
             passed_checks.append("Authentication guards verified on protected API endpoints")
-
         if architecture:
             passed_checks.append(f"Changeset aligned with ADR '{architecture.adr_title}' (risk={architecture.risk_tier})")
 
-        verdict = "APPROVED" if not blocking else "CHANGES_REQUESTED"
+        penalties = {"architecture": 0.0, "security": 0.0, "performance": 0.0, "maintainability": 0.0, "testing": 0.0}
+        if not tests_green:
+            penalties["testing"] += 0.6
+        if not security_green:
+            penalties["security"] += 0.6
+        for c in line_comments:
+            key = c.category.lower()
+            penalties[key] = penalties.get(key, 0.0) + (0.45 if c.severity == "BLOCKING" else 0.15 if c.severity == "WARNING" else 0.05)
+        category_scores = {k: round(max(0.0, 1.0 - v), 2) for k, v in penalties.items()}
+
+        deterministic_gates_passed = tests_green and security_green
+        verdict = "APPROVED" if (deterministic_gates_passed and not blocking) else "CHANGES_REQUESTED"
+        decision_trace.append(
+            f"Final verdict={verdict} (deterministic_gates={deterministic_gates_passed}, blocking={len(blocking)}, line_comments={len(line_comments)})"
+        )
+
         return CodeReviewReport(
             author_agent_code=author_agent_code,
             reviewer_agent_code=self.code,
             independent_review_enforced=True,
             verdict=verdict,
+            deterministic_gates_passed=deterministic_gates_passed,
             checklist_passed=passed_checks,
             blocking_comments=blocking,
             non_blocking_suggestions=suggestions,
+            line_comments=line_comments,
+            category_scores=category_scores,
+            decision_trace=decision_trace,
             confidence_score=0.96 if verdict == "APPROVED" else 0.99,
         )
 

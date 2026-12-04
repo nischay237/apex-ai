@@ -7,9 +7,26 @@ import random
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, Awaitable, Callable, Literal, TypeVar
 
 T = TypeVar("T")
+
+FailureCategory = Literal[
+    "TRANSIENT_RATE_LIMIT",
+    "TRANSIENT_TIMEOUT",
+    "TRANSIENT_NETWORK",
+    "POLICY_DENIED",
+    "BUDGET_EXCEEDED",
+    "LOOP_DETECTED",
+    "NON_IDEMPOTENT",
+    "DETERMINISTIC_LOGIC",
+]
+
+_RETRYABLE_CATEGORIES: frozenset[str] = frozenset({
+    "TRANSIENT_RATE_LIMIT",
+    "TRANSIENT_TIMEOUT",
+    "TRANSIENT_NETWORK",
+})
 
 
 class ReliabilityError(Exception):
@@ -26,6 +43,33 @@ class BudgetExceededError(ReliabilityError):
 
 class NonIdempotentRetryError(ReliabilityError):
     """Raised when a caller attempts to blindly retry a non-idempotent side-effecting action."""
+
+
+def classify_failure(exc: Exception) -> FailureCategory:
+    """Classifies exceptions into deterministic retryable vs fail-fast failure categories."""
+    if isinstance(exc, AgentLoopDetectedError):
+        return "LOOP_DETECTED"
+    if isinstance(exc, BudgetExceededError):
+        return "BUDGET_EXCEEDED"
+    if isinstance(exc, NonIdempotentRetryError):
+        return "NON_IDEMPOTENT"
+    if isinstance(exc, PermissionError):
+        return "POLICY_DENIED"
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return "TRANSIENT_TIMEOUT"
+    if isinstance(exc, (ConnectionError, OSError)):
+        return "TRANSIENT_NETWORK"
+
+    msg = str(exc).lower()
+    if any(tok in msg for tok in ("429", "rate limit", "too many requests", "overloaded", "503")):
+        return "TRANSIENT_RATE_LIMIT"
+    if any(tok in msg for tok in ("timeout", "timed out", "deadline exceeded")):
+        return "TRANSIENT_TIMEOUT"
+    if any(tok in msg for tok in ("connection reset", "temporarily unavailable", "502", "504", "network")):
+        return "TRANSIENT_NETWORK"
+    if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
+        return "DETERMINISTIC_LOGIC"
+    return "TRANSIENT_NETWORK"
 
 
 @dataclass
@@ -52,6 +96,7 @@ class ExecutionReliabilityState:
     idempotency_results: dict[str, Any] = field(default_factory=dict)
     completed_non_idempotent_keys: set[str] = field(default_factory=set)
     failures: list[dict[str, Any]] = field(default_factory=list)
+    decision_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ReliabilityEngine:
@@ -152,6 +197,39 @@ class ReliabilityEngine:
         state.completed_non_idempotent_keys.add(idempotency_key)
         state.idempotency_results[idempotency_key] = result
 
+    def record_decision(
+        self,
+        execution_id: str,
+        stage: str,
+        actor: str,
+        decision: str,
+        reason: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        state = self.get_or_create(execution_id)
+        state.decision_trace.append({
+            "timestamp": time.time(),
+            "stage": stage,
+            "actor": actor,
+            "decision": decision,
+            "reason": reason,
+            "metadata": metadata or {},
+        })
+
+    def get_execution_summary(self, execution_id: str) -> dict[str, Any]:
+        state = self.get_or_create(execution_id)
+        return {
+            "execution_id": execution_id,
+            "iterations_count": state.iterations_count,
+            "tool_calls_count": state.tool_calls_count,
+            "tokens_used": state.tokens_used,
+            "spent_usd": state.spent_usd,
+            "retry_count": state.retry_count,
+            "failures_count": len(state.failures),
+            "failure_categories": [f.get("category") for f in state.failures],
+            "decision_trace": list(state.decision_trace),
+        }
+
     async def execute_with_backoff(
         self,
         execution_id: str,
@@ -161,7 +239,7 @@ class ReliabilityEngine:
         max_attempts: int = 3,
         base_delay_seconds: float = 0.25,
     ) -> T:
-        """Retries transient errors with exponential backoff + jitter ONLY for idempotent operations."""
+        """Retries ONLY transient errors with exponential backoff + jitter for idempotent operations."""
         state = self.get_or_create(execution_id)
         attempts = max_attempts if is_idempotent else 1
         last_exc: Exception | None = None
@@ -171,15 +249,20 @@ class ReliabilityEngine:
                 return await operation()
             except Exception as exc:
                 last_exc = exc
+                category = classify_failure(exc)
                 state.failures.append({
                     "attempt": attempt,
+                    "category": category,
                     "error": str(exc),
                     "timestamp": time.time(),
                 })
                 if not is_idempotent:
                     raise NonIdempotentRetryError(
-                        f"Refusing automatic retry for non-idempotent operation after failure: {exc}"
+                        f"Refusing automatic retry for non-idempotent operation after failure ({category}): {exc}"
                     ) from exc
+                if category not in _RETRYABLE_CATEGORIES:
+                    # Fail fast on deterministic logic, policy, loop, or budget violations
+                    raise
                 if attempt == attempts:
                     break
                 state.retry_count += 1
