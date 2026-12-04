@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties = {
     "spring.flyway.enabled=true",
     "spring.jpa.hibernate.ddl-auto=validate",
+    "spring.jpa.properties.hibernate.default_schema=apex",
+    "spring.datasource.hikari.schema=apex",
     "spring.autoconfigure.exclude=org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration,org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration",
     "apex.env=test",
     "apex.ai-engine-url=",

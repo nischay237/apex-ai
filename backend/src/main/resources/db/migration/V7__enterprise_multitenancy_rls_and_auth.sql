@@ -48,10 +48,10 @@ BEGIN
         'test_executions',
         'security_findings',
         'evaluation_results',
-        'deployments',
+        'deployment_records',
         'incidents',
         'audit_events',
-        'token_usage_records',
+        'token_usage',
         'cost_records'
     ]
     LOOP

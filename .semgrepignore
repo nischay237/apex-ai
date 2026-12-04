@@ -5,8 +5,9 @@ node_modules/
 **/dist/
 **/__pycache__/
 
-# Synthetic security/prompt-injection benchmark fixtures (scanned by unit tests, not prod code)
-ai-engine/app/evaluation/security_benchmark.py
+# Synthetic security/prompt-injection benchmark fixtures & test suites (not prod code)
+ai-engine/app/evaluation/datasets/benchmark_cases.json
 ai-engine/tests/
 sandbox-orchestrator/tests/
 backend/src/test/
+scripts/run_flagship_and_failure_demo.py

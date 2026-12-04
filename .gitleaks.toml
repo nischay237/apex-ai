@@ -4,12 +4,23 @@ title = "APEX AI Gitleaks Configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Synthetic test fixtures, benchmark attack payloads, and example env templates"
+description = "Synthetic test fixtures, benchmark datasets, failure demo scripts, and example env templates"
 paths = [
   '''\.env\.example$''',
   '''ai-engine/tests/.*\.py$''',
-  '''ai-engine/app/evaluation/security_benchmark\.py$''',
+  '''ai-engine/app/evaluation/datasets/benchmark_cases\.json$''',
+  '''scripts/run_flagship_and_failure_demo\.py$''',
   '''sandbox-orchestrator/tests/.*\.py$''',
   '''backend/src/test/.*\.java$''',
   '''docs/.*\.md$''',
+]
+
+[[allowlists]]
+description = "Scanner regex definitions matching private key header syntax (not actual keys)"
+paths = [
+  '''ai-engine/app/security/engine\.py$''',
+  '''sandbox-orchestrator/app/policy\.py$''',
+]
+regexes = [
+  '''-----BEGIN .*PRIVATE KEY-----''',
 ]
