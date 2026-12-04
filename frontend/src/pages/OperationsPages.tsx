@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ExternalLink, Lock, Plus, RefreshCw, RotateCcw, Siren } from 'lucide-react';
 import { api } from '@/api/client';
+import { IncidentDeliveryWorkbench } from '@/components/delivery/IncidentDeliveryWorkbench';
 import { RbacGuard, hasAtLeastRole } from '@/components/RbacGuard';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -10,6 +11,7 @@ import type {
   DeadLetterItem,
   DeploymentRecord,
   HealthSnapshot,
+  IncidentDetail,
   IncidentRecord,
   Project,
 } from '@/types/apex';
@@ -232,7 +234,17 @@ export function DeploymentsPage() {
   );
 }
 
-/* ── INCIDENT MANAGEMENT ───────────────────────────────────────────────── */
+/* ── INCIDENT MANAGEMENT (PHASE 1: INCIDENT INTELLIGENCE CENTER) ───────── */
+function parseEvidenceObject(raw?: string): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function IncidentsPage() {
   const qc = useQueryClient();
   const { pushToast } = useUiStore();
@@ -244,27 +256,95 @@ export function IncidentsPage() {
   });
 
   const [reportOpen, setReportOpen] = useState(false);
+  const [projectId, setProjectId] = useState('');
   const [title, setTitle] = useState('');
   const [severity, setSeverity] = useState('SEV2');
+  const [affectedService, setAffectedService] = useState('');
+  const [traceId, setTraceId] = useState('');
+  const [logEvidence, setLogEvidence] = useState('');
   const [description, setDescription] = useState('');
+
+  const [severityFilter, setSeverityFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 160);
+
   const [selected, setSelected] = useState<IncidentRecord | null>(null);
   const [resolveTarget, setResolveTarget] = useState<IncidentRecord | null>(null);
+
+  const [evidenceSummary, setEvidenceSummary] = useState('');
+  const [evidenceLog, setEvidenceLog] = useState('');
+  const [evidenceMetric, setEvidenceMetric] = useState('');
+  const [evidenceStatus, setEvidenceStatus] = useState('');
+
+  const detailQuery = useQuery({
+    queryKey: ['incident-detail', selected?.id],
+    queryFn: () => api.get<IncidentDetail>(`/api/v1/incidents/${selected!.id}`),
+    enabled: Boolean(selected?.id),
+  });
+
+  const effectiveProjectId = projectId || projects.data?.[0]?.id || '';
 
   const createInc = useMutation({
     mutationFn: () =>
       api.post<IncidentRecord>('/api/v1/incidents', {
-        projectId: projects.data?.[0]?.id,
+        projectId: effectiveProjectId,
         severity,
         title: title.trim(),
         description: description.trim() || undefined,
+        affectedService: affectedService.trim() || undefined,
+        source: 'MANUAL',
+        traceId: traceId.trim() || undefined,
+        evidence: logEvidence.trim() ? { logSnippet: logEvidence.trim() } : undefined,
       }),
     onSuccess: (created) => {
       void qc.invalidateQueries({ queryKey: ['incidents'] });
       setReportOpen(false);
       setTitle('');
+      setAffectedService('');
+      setTraceId('');
+      setLogEvidence('');
       setDescription('');
       setSelected(created);
       pushToast({ tone: 'warning', title: `${created.severity} incident logged` });
+    },
+    onError: (err) => {
+      pushToast({ tone: 'error', title: 'Could not log incident', description: err instanceof Error ? err.message : String(err) });
+    },
+  });
+
+  const seedSamples = useMutation({
+    mutationFn: () => api.post<IncidentRecord[]>('/api/v1/incidents/samples', { projectId: effectiveProjectId }),
+    onSuccess: (seeded) => {
+      void qc.invalidateQueries({ queryKey: ['incidents'] });
+      if (seeded[0]) setSelected(seeded[0]);
+      pushToast({ tone: 'info', title: `Loaded ${seeded.length} sample incidents for local demo` });
+    },
+    onError: (err) => {
+      pushToast({ tone: 'error', title: 'Sample seeding failed', description: err instanceof Error ? err.message : String(err) });
+    },
+  });
+
+  const attachEvidence = useMutation({
+    mutationFn: () =>
+      api.post<IncidentDetail>(`/api/v1/incidents/${selected!.id}/evidence`, {
+        summary: evidenceSummary.trim() || undefined,
+        logSnippet: evidenceLog.trim() || undefined,
+        metricSnapshot: evidenceMetric.trim() || undefined,
+        nextStatus: evidenceStatus || undefined,
+      }),
+    onSuccess: (updatedDetail) => {
+      void qc.invalidateQueries({ queryKey: ['incidents'] });
+      void qc.invalidateQueries({ queryKey: ['incident-detail', selected?.id] });
+      setSelected(updatedDetail.incident);
+      setEvidenceSummary('');
+      setEvidenceLog('');
+      setEvidenceMetric('');
+      setEvidenceStatus('');
+      pushToast({ tone: 'success', title: 'Confirmed evidence attached to timeline' });
+    },
+    onError: (err) => {
+      pushToast({ tone: 'error', title: 'Failed to attach evidence', description: err instanceof Error ? err.message : String(err) });
     },
   });
 
@@ -272,6 +352,7 @@ export function IncidentsPage() {
     mutationFn: (id: string) => api.post<IncidentRecord>(`/api/v1/incidents/${id}/investigate`),
     onSuccess: (updated) => {
       void qc.invalidateQueries({ queryKey: ['incidents'] });
+      void qc.invalidateQueries({ queryKey: ['incident-detail', updated.id] });
       setSelected(updated);
       pushToast({ tone: 'info', title: 'SRE investigation dispatched' });
     },
@@ -281,6 +362,7 @@ export function IncidentsPage() {
     mutationFn: (id: string) => api.post<IncidentRecord>(`/api/v1/incidents/${id}/resolve`),
     onSuccess: (updated) => {
       void qc.invalidateQueries({ queryKey: ['incidents'] });
+      void qc.invalidateQueries({ queryKey: ['incident-detail', updated.id] });
       setSelected(updated);
       setResolveTarget(null);
       pushToast({ tone: 'success', title: 'Incident marked resolved' });
@@ -288,6 +370,20 @@ export function IncidentsPage() {
   });
 
   const list = incidents.data || [];
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    return list.filter((i) => {
+      if (severityFilter !== 'ALL' && i.severity !== severityFilter) return false;
+      if (statusFilter !== 'ALL' && i.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        i.title.toLowerCase().includes(q) ||
+        (i.affectedService || '').toLowerCase().includes(q) ||
+        (i.traceId || '').toLowerCase().includes(q)
+      );
+    });
+  }, [list, severityFilter, statusFilter, debouncedSearch]);
+
   const openCount = list.filter((i) => i.status !== 'RESOLVED').length;
   const sev1Count = list.filter((i) => i.severity === 'SEV1' && i.status !== 'RESOLVED').length;
   const resolvedCount = list.filter((i) => i.status === 'RESOLVED').length;
@@ -300,9 +396,16 @@ export function IncidentsPage() {
       header: 'Incident',
       render: (i) => (
         <div>
-          <div className="font-medium text-[var(--text-primary)]">{i.title}</div>
+          <div className="font-medium text-[var(--text-primary)] flex items-center gap-2">
+            <span>{i.title}</span>
+            {i.source === 'SAMPLE' && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-tertiary)] text-[var(--text-muted)] border border-[var(--border-secondary)]">
+                SAMPLE
+              </span>
+            )}
+          </div>
           <div className="text-[11px] font-mono text-[var(--text-muted)]">
-            commit: {i.correlatedCommitSha || 'uncorrelated'}
+            service: {i.affectedService || 'unspecified'} · trace: {i.traceId || 'none'}
           </div>
         </div>
       ),
@@ -320,15 +423,31 @@ export function IncidentsPage() {
   if (incidents.isLoading) return <LoadingSkeleton rows={4} />;
   if (incidents.isError) return <ErrorState message={(incidents.error as Error).message} onRetry={() => void incidents.refetch()} />;
 
+  const activeIncident = detailQuery.data?.incident || selected;
+  const activeEvidence = parseEvidenceObject(activeIncident?.evidenceJson);
+  const timeline = detailQuery.data?.timeline || [];
+  const obsContext = detailQuery.data?.observabilityContext || {};
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Incidents"
-        subtitle="SRE incident investigation separating confirmed telemetry evidence from AI-generated root-cause hypotheses."
+        title="Incident Intelligence Center"
+        subtitle="Detect, triage, and correlate operational incidents with confirmed logs, traces, metrics, and lifecycle timelines."
         action={
-          <Button onClick={() => setReportOpen(true)} disabled={!projects.data?.length}>
-            <Plus className="w-3.5 h-3.5" /> Report Incident
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <RbacGuard minRole="ENGINEER">
+              <Button
+                variant="secondary"
+                onClick={() => seedSamples.mutate()}
+                disabled={!effectiveProjectId || seedSamples.isPending}
+              >
+                Load Sample Incidents
+              </Button>
+              <Button onClick={() => setReportOpen(true)} disabled={!effectiveProjectId}>
+                <Plus className="w-3.5 h-3.5" /> Report Incident
+              </Button>
+            </RbacGuard>
+          </div>
         }
       />
 
@@ -343,67 +462,203 @@ export function IncidentsPage() {
         />
       </div>
 
+      <FilterPanel
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by title, affected service, or trace ID..."
+      >
+        <Select value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} className="w-36">
+          <option value="ALL">All Severities</option>
+          <option value="SEV1">SEV1</option>
+          <option value="SEV2">SEV2</option>
+          <option value="SEV3">SEV3</option>
+          <option value="SEV4">SEV4</option>
+        </Select>
+        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-40">
+          <option value="ALL">All Statuses</option>
+          <option value="OPEN">OPEN</option>
+          <option value="TRIAGED">TRIAGED</option>
+          <option value="INVESTIGATING">INVESTIGATING</option>
+          <option value="MITIGATED">MITIGATED</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </Select>
+      </FilterPanel>
+
       <DataTable
-        data={list}
+        data={filtered}
         columns={columns}
         rowKey={(i) => i.id}
         onRowClick={(i) => setSelected(i)}
         empty={
           <EmptyState
-            title="No operational incidents reported"
-            description="Service health anomalies or manual SRE incident reports will appear here with runbook correlation."
+            title="No operational incidents match current filters"
+            description="Report an incident manually, send one via POST /api/v1/incidents, or click Load Sample Incidents for a local demonstration."
           />
         }
       />
 
       <Drawer
-        open={Boolean(selected)}
+        open={Boolean(activeIncident)}
         onClose={() => setSelected(null)}
-        title={selected?.title || ''}
-        subtitle={selected ? `${selected.severity} · ${selected.status}` : ''}
+        title={activeIncident?.title || ''}
+        subtitle={
+          activeIncident
+            ? `${activeIncident.severity} · ${activeIncident.status} · ${activeIncident.affectedService || 'unspecified service'}`
+            : ''
+        }
       >
-        {selected && (
+        {activeIncident && (
           <div className="space-y-4 text-[12.5px]">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <StatusBadge status={selected.severity} />
-                <StatusBadge status={selected.status} />
+                <StatusBadge status={activeIncident.severity} />
+                <StatusBadge status={activeIncident.status} />
+                {activeIncident.source === 'SAMPLE' && (
+                  <span className="px-2 py-0.5 rounded text-[10.5px] font-mono bg-[var(--bg-tertiary)] text-[var(--text-muted)] border border-[var(--border-secondary)]">
+                    SAMPLE DEMO DATA
+                  </span>
+                )}
               </div>
-              {selected.status !== 'RESOLVED' && (
+              {activeIncident.status !== 'RESOLVED' && (
                 <div className="flex items-center gap-2">
-                  <Button size="xs" variant="secondary" onClick={() => investigate.mutate(selected.id)} disabled={investigate.isPending}>
-                    <Siren className="w-3 h-3" /> Run SRE Investigation
-                  </Button>
-                  <Button size="xs" variant="success" onClick={() => setResolveTarget(selected)}>
-                    <CheckCircle2 className="w-3 h-3" /> Resolve
-                  </Button>
+                  <RbacGuard minRole="ENGINEER">
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => investigate.mutate(activeIncident.id)}
+                      disabled={investigate.isPending}
+                    >
+                      <Siren className="w-3 h-3" /> Run SRE Investigation
+                    </Button>
+                  </RbacGuard>
+                  <RbacGuard minRole="ADMIN">
+                    <Button size="xs" variant="success" onClick={() => setResolveTarget(activeIncident)}>
+                      <CheckCircle2 className="w-3 h-3" /> Resolve
+                    </Button>
+                  </RbacGuard>
                 </div>
               )}
             </div>
 
-            {/* Explicitly separated Confirmed Evidence vs AI Hypothesis */}
+            {/* Phases 2–7 Autonomous Delivery & Reliability Workbench */}
+            <IncidentDeliveryWorkbench
+              incident={activeIncident}
+              onUpdated={(detail) => setSelected(detail.incident)}
+            />
+
+            {/* Confirmed Telemetry & Evidence */}
             <div className="rounded-[9px] border border-[var(--border-secondary)] bg-[var(--bg-secondary)] p-3.5 space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--semantic-info)]">
-                Confirmed Evidence
+                Confirmed Evidence &amp; Telemetry
               </div>
-              <div className="space-y-1 text-[12px] font-mono text-[var(--text-secondary)]">
-                <div>Detected: {new Date(selected.detectedAt).toLocaleString()}</div>
-                <div>Correlated Commit: {selected.correlatedCommitSha || 'None confirmed'}</div>
-                <div>Deployment ID: {selected.deploymentId || 'None linked'}</div>
+              <div className="space-y-1 text-[11.5px] font-mono text-[var(--text-secondary)]">
+                <div>Affected Service: {activeIncident.affectedService || 'unspecified'}</div>
+                <div>Detected: {new Date(activeIncident.detectedAt).toLocaleString()}</div>
+                <div>Trace ID: {activeIncident.traceId || 'Not attached'}</div>
+                <div>Correlated Commit: {activeIncident.correlatedCommitSha || 'None confirmed'}</div>
+                <div>
+                  External Prometheus:{' '}
+                  {String(obsContext.prometheusStatus || 'NOT_CONFIGURED')} · DLQ Backlog:{' '}
+                  {String(obsContext.controlPlaneDlqBacklog ?? '—')}
+                </div>
               </div>
-              {selected.description && <p className="text-[var(--text-primary)]">{selected.description}</p>}
+              {activeIncident.description && <p className="text-[var(--text-primary)]">{activeIncident.description}</p>}
+              {typeof activeEvidence.logSnippet === 'string' && (
+                <pre className="rounded bg-[var(--bg-primary)] border border-[var(--border-secondary)] p-2.5 text-[11px] font-mono text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                  {activeEvidence.logSnippet}
+                </pre>
+              )}
+              {typeof activeEvidence.metricSnapshot === 'string' && (
+                <div className="text-[11.5px] font-mono text-[var(--semantic-info)]">
+                  Metrics: {activeEvidence.metricSnapshot}
+                </div>
+              )}
             </div>
 
+            {/* Incident Lifecycle Timeline */}
+            <div className="rounded-[9px] border border-[var(--border-secondary)] bg-[var(--bg-secondary)] p-3.5 space-y-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Incident Timeline ({timeline.length})
+              </div>
+              {detailQuery.isLoading ? (
+                <div className="text-[12px] text-[var(--text-muted)]">Loading timeline...</div>
+              ) : timeline.length === 0 ? (
+                <div className="text-[12px] text-[var(--text-muted)]">No timeline events recorded yet.</div>
+              ) : (
+                <ol className="space-y-2 border-l border-[var(--border-secondary)] pl-3">
+                  {timeline.map((ev) => (
+                    <li key={ev.id} className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="text-[var(--text-primary)] font-semibold">{ev.eventType}</span>
+                        <span className="text-[var(--text-muted)]">{formatRelativeTime(ev.occurredAt)}</span>
+                      </div>
+                      <p className="text-[12px] text-[var(--text-secondary)]">{ev.summary}</p>
+                      <div className="text-[10.5px] font-mono text-[var(--text-muted)]">
+                        {ev.actorType}: {ev.actorId || 'system'}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            {/* Attach Confirmed Evidence Form */}
+            {activeIncident.status !== 'RESOLVED' && (
+              <RbacGuard minRole="ENGINEER">
+                <div className="rounded-[9px] border border-[var(--border-secondary)] bg-[var(--bg-secondary)] p-3.5 space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Attach Confirmed Evidence / Update Status
+                  </div>
+                  <Input
+                    value={evidenceSummary}
+                    onChange={(e) => setEvidenceSummary(e.target.value)}
+                    placeholder="Summary (e.g., Confirmed 401 spike in gateway logs)"
+                  />
+                  <Textarea
+                    rows={2}
+                    value={evidenceLog}
+                    onChange={(e) => setEvidenceLog(e.target.value)}
+                    placeholder="Paste confirmed log snippet or stack trace..."
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Input
+                      value={evidenceMetric}
+                      onChange={(e) => setEvidenceMetric(e.target.value)}
+                      placeholder="Metrics (e.g., p99=2400ms)"
+                    />
+                    <Select value={evidenceStatus} onChange={(e) => setEvidenceStatus(e.target.value)}>
+                      <option value="">Keep current status</option>
+                      <option value="TRIAGED">TRIAGED</option>
+                      <option value="INVESTIGATING">INVESTIGATING</option>
+                      <option value="MITIGATED">MITIGATED</option>
+                    </Select>
+                  </div>
+                  <Button
+                    size="xs"
+                    onClick={() => attachEvidence.mutate()}
+                    disabled={
+                      attachEvidence.isPending ||
+                      (!evidenceSummary.trim() && !evidenceLog.trim() && !evidenceMetric.trim() && !evidenceStatus)
+                    }
+                  >
+                    Append to Timeline
+                  </Button>
+                </div>
+              </RbacGuard>
+            )}
+
+            {/* AI Investigation Hypothesis */}
             <div className="rounded-[9px] border border-[var(--semantic-warning-border)] bg-[var(--semantic-warning-soft)] p-3.5 space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--semantic-warning)]">
                 AI Investigation Hypothesis (Requires Operator Verification)
               </div>
               <p className="text-[var(--text-primary)]">
-                {selected.rootCauseHypothesis || 'No AI hypothesis generated yet. Trigger SRE Investigation to correlate logs and RAG runbooks.'}
+                {activeIncident.rootCauseHypothesis ||
+                  'No AI hypothesis generated yet. Trigger SRE Investigation to correlate logs and RAG runbooks.'}
               </p>
-              {selected.matchedRunbookRefsJson && (
+              {activeIncident.matchedRunbookRefsJson && (
                 <div className="text-[11.5px] font-mono text-[var(--text-secondary)]">
-                  Matched Runbooks: {selected.matchedRunbookRefsJson}
+                  Matched Runbooks: {activeIncident.matchedRunbookRefsJson}
                 </div>
               )}
             </div>
@@ -418,7 +673,7 @@ export function IncidentsPage() {
         footer={
           <>
             <Button variant="secondary" size="sm" onClick={() => setReportOpen(false)}>Cancel</Button>
-            <Button size="sm" onClick={() => createInc.mutate()} disabled={!title.trim() || createInc.isPending}>
+            <Button size="sm" onClick={() => createInc.mutate()} disabled={!title.trim() || !effectiveProjectId || createInc.isPending}>
               Submit Incident
             </Button>
           </>
@@ -426,20 +681,54 @@ export function IncidentsPage() {
       >
         <div className="space-y-3">
           <div>
+            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Project</label>
+            <Select value={effectiveProjectId} onChange={(e) => setProjectId(e.target.value)}>
+              {(projects.data || []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Affected Service</label>
+              <Input
+                value={affectedService}
+                onChange={(e) => setAffectedService(e.target.value)}
+                placeholder="apex-control-plane"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Severity</label>
+              <Select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+                <option value="SEV1">SEV1 (Critical)</option>
+                <option value="SEV2">SEV2 (High)</option>
+                <option value="SEV3">SEV3 (Medium)</option>
+                <option value="SEV4">SEV4 (Low)</option>
+              </Select>
+            </div>
+          </div>
+          <div>
             <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Title</label>
             <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Elevated HikariCP connection wait latency" />
           </div>
           <div>
-            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Severity</label>
-            <Select value={severity} onChange={(e) => setSeverity(e.target.value)}>
-              <option value="SEV1">SEV1 (Critical)</option>
-              <option value="SEV2">SEV2 (High)</option>
-              <option value="SEV3">SEV3 (Medium)</option>
-            </Select>
+            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Trace ID (optional)</label>
+            <Input value={traceId} onChange={(e) => setTraceId(e.target.value)} placeholder="trace-9f8a2b..." />
           </div>
           <div>
-            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Observed Evidence</label>
-            <Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Observed Log / Error Evidence (optional)</label>
+            <Textarea
+              rows={2}
+              value={logEvidence}
+              onChange={(e) => setLogEvidence(e.target.value)}
+              placeholder="ERROR HikariPool-1 - Connection is not available, request timed out..."
+            />
+          </div>
+          <div>
+            <label className="block text-[12px] text-[var(--text-secondary)] mb-1">Description</label>
+            <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
         </div>
       </Modal>

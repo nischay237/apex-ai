@@ -2,6 +2,19 @@
 
 All notable changes to **APEX AI** are documented in this file.
 
+## [2.2.0] — Autonomous Software Delivery & Reliability Upgrade (2026-12-04)
+### Added
+- **Phase 1 — Incident Intelligence Center (`V11`)**: Extended `incidents` with `affected_service`, `source`, `trace_id`, `evidence_json`, added RLS-protected `incident_timeline_events`, extracted `IncidentService` with pre-persistence `SecretRedactor`, filtering, idempotent `[SAMPLE]` demo seeding, and `IncidentIntelligenceIntegrationTest`.
+- **Phases 2–7 — Full Delivery & Reliability Lifecycle (`V12`)**: Added `ai-engine/app/reliability/delivery_pipeline.py` (`/api/v1/sre/investigate`, `/api/v1/impact/simulate`, `/api/v1/fixes/generate`, `/api/v1/verification/run`, `/api/v1/safety/analyze`) and Java `IncidentDeliveryService` + 8 lifecycle endpoints under `/api/v1/incidents/{id}/...` with Test Integrity Guard, SQL migration safety scanner, explicit human approval gates, honest `NOT_CONFIGURED` reporting, and `DeliveryLifecycleIntegrationTest`.
+- **Phase 8 — APEX Delivery Command Center UI**: Added `IncidentDeliveryWorkbench.tsx` inside `IncidentsPage` covering `DETECT → DIAGNOSE → PLAN → FIX → TEST → APPROVE → RELEASE → MONITOR → RECOVER`.
+### Security & Hygiene
+- Pinned all 5 mutable `:latest` observability images in `docker-compose.yml`, restricted internal service host bindings to `127.0.0.1`, and added `no-new-privileges:true` to `backend` and `ai-engine`.
+- Synchronized all documentation (`README.md`, `IMPLEMENTATION_STATUS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `docs/known-limitations.md`) to verified test counts (`21` Java, `45` Python, `13` Sandbox, `278` eval cases, `5` Frontend unit, `3` Playwright E2E).
+
+## [2.1.0] — Evaluation Engine 2.0, Supply Chain & Repo Hygiene
+- Upgraded AI Evaluation Engine 2.0 to **278 cases** (`110` Security, `100` RAG, `20` Router, `20` Grounding, `20` Tool, `8` Agent).
+- Upgraded `.github/workflows/ci.yml` actions to Node 24 majors (`checkout@v7`, `setup-java@v5`, `setup-python@v7`, `setup-node@v7`, `upload-artifact@v7`, `docker/build-push-action@v7`), added Maven Wrapper (`backend/mvnw`), and normalized `docs/` filenames to lowercase kebab-case.
+
 ## [2.0.0] — Enterprise Transformation Release (Phases 0–22)
 ### Added
 - **Phase 0**: Forensic repository audit (`docs/audit/` — 5 baseline & gap analysis reports).

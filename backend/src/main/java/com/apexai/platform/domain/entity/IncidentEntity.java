@@ -32,6 +32,36 @@ public class IncidentEntity {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    @Column(name = "affected_service", length = 128)
+    private String affectedService;
+
+    @Column(nullable = false, length = 24)
+    private String source = "MANUAL";
+
+    @Column(name = "trace_id", length = 128)
+    private String traceId;
+
+    @Column(name = "evidence_json", columnDefinition = "TEXT")
+    private String evidenceJson;
+
+    @Column(name = "rca_analysis_json", columnDefinition = "TEXT")
+    private String rcaAnalysisJson;
+
+    @Column(name = "impact_analysis_json", columnDefinition = "TEXT")
+    private String impactAnalysisJson;
+
+    @Column(name = "fix_proposal_json", columnDefinition = "TEXT")
+    private String fixProposalJson;
+
+    @Column(name = "verification_report_json", columnDefinition = "TEXT")
+    private String verificationReportJson;
+
+    @Column(name = "safety_report_json", columnDefinition = "TEXT")
+    private String safetyReportJson;
+
+    @Column(name = "release_plan_json", columnDefinition = "TEXT")
+    private String releasePlanJson;
+
     @Column(name = "correlated_commit_sha", length = 64)
     private String correlatedCommitSha;
 
@@ -78,6 +108,26 @@ public class IncidentEntity {
     public void setTitle(String title) { this.title = title; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getAffectedService() { return affectedService; }
+    public void setAffectedService(String affectedService) { this.affectedService = affectedService; }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+    public String getTraceId() { return traceId; }
+    public void setTraceId(String traceId) { this.traceId = traceId; }
+    public String getEvidenceJson() { return evidenceJson; }
+    public void setEvidenceJson(String evidenceJson) { this.evidenceJson = evidenceJson; }
+    public String getRcaAnalysisJson() { return rcaAnalysisJson; }
+    public void setRcaAnalysisJson(String rcaAnalysisJson) { this.rcaAnalysisJson = rcaAnalysisJson; }
+    public String getImpactAnalysisJson() { return impactAnalysisJson; }
+    public void setImpactAnalysisJson(String impactAnalysisJson) { this.impactAnalysisJson = impactAnalysisJson; }
+    public String getFixProposalJson() { return fixProposalJson; }
+    public void setFixProposalJson(String fixProposalJson) { this.fixProposalJson = fixProposalJson; }
+    public String getVerificationReportJson() { return verificationReportJson; }
+    public void setVerificationReportJson(String verificationReportJson) { this.verificationReportJson = verificationReportJson; }
+    public String getSafetyReportJson() { return safetyReportJson; }
+    public void setSafetyReportJson(String safetyReportJson) { this.safetyReportJson = safetyReportJson; }
+    public String getReleasePlanJson() { return releasePlanJson; }
+    public void setReleasePlanJson(String releasePlanJson) { this.releasePlanJson = releasePlanJson; }
     public String getCorrelatedCommitSha() { return correlatedCommitSha; }
     public void setCorrelatedCommitSha(String correlatedCommitSha) { this.correlatedCommitSha = correlatedCommitSha; }
     public String getRootCauseHypothesis() { return rootCauseHypothesis; }

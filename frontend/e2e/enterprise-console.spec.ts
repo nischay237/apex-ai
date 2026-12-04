@@ -234,7 +234,7 @@ test.describe('APEX AI Enterprise Console End-to-End Journeys', () => {
 
     await page.getByLabel('Project Name').fill('billing-ledger-service');
     await page.locator('[role="dialog"]').getByRole('button', { name: /create project/i }).click();
-    await expect(page.getByText('billing-ledger-service')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'billing-ledger-service' })).toBeVisible();
 
     // Command Palette (Ctrl+K) jumps to Workflow Builder (18 nodes)
     await page.keyboard.press('Control+k');

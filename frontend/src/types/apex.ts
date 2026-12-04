@@ -199,12 +199,40 @@ export interface IncidentRecord {
   status: string;
   title: string;
   description?: string;
+  affectedService?: string;
+  source?: 'MANUAL' | 'API' | 'SAMPLE' | string;
+  traceId?: string;
+  evidenceJson?: string;
+  rcaAnalysisJson?: string;
+  impactAnalysisJson?: string;
+  fixProposalJson?: string;
+  verificationReportJson?: string;
+  safetyReportJson?: string;
+  releasePlanJson?: string;
   correlatedCommitSha?: string;
   rootCauseHypothesis?: string;
   matchedRunbookRefsJson?: string;
   recommendedActionsJson?: string;
   detectedAt: string;
   resolvedAt?: string;
+}
+
+export interface IncidentTimelineEvent {
+  id: string;
+  incidentId: string;
+  eventType: string;
+  actorType: string;
+  actorId?: string;
+  summary: string;
+  metadataJson: string;
+  occurredAt: string;
+}
+
+export interface IncidentDetail {
+  incident: IncidentRecord;
+  timeline: IncidentTimelineEvent[];
+  linkedDeployment?: DeploymentRecord | null;
+  observabilityContext: Record<string, string | number | boolean | null>;
 }
 
 export interface AuditEvent {

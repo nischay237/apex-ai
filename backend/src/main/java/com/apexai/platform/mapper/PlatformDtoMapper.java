@@ -141,9 +141,19 @@ public class PlatformDtoMapper {
     public IncidentDto toDto(IncidentEntity e) {
         return new IncidentDto(
             e.getId(), e.getOrganizationId(), e.getProjectId(), e.getDeploymentId(), e.getSeverity(),
-            e.getStatus(), e.getTitle(), e.getDescription(), e.getCorrelatedCommitSha(),
+            e.getStatus(), e.getTitle(), e.getDescription(), e.getAffectedService(), e.getSource(),
+            e.getTraceId(), e.getEvidenceJson(), e.getRcaAnalysisJson(), e.getImpactAnalysisJson(),
+            e.getFixProposalJson(), e.getVerificationReportJson(), e.getSafetyReportJson(),
+            e.getReleasePlanJson(), e.getCorrelatedCommitSha(),
             e.getRootCauseHypothesis(), e.getMatchedRunbookRefsJson(), e.getRecommendedActionsJson(),
             e.getRecoveryApprovalId(), e.getDetectedAt(), e.getResolvedAt(), e.getCreatedAt()
+        );
+    }
+
+    public IncidentTimelineEventDto toDto(IncidentTimelineEventEntity e) {
+        return new IncidentTimelineEventDto(
+            e.getId(), e.getIncidentId(), e.getEventType(), e.getActorType(), e.getActorId(),
+            e.getSummary(), e.getMetadataJson(), e.getOccurredAt()
         );
     }
 

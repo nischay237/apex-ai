@@ -3,6 +3,7 @@ package com.apexai.platform.dto;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -287,6 +288,16 @@ public final class PlatformDtos {
         String status,
         String title,
         String description,
+        String affectedService,
+        String source,
+        String traceId,
+        String evidenceJson,
+        String rcaAnalysisJson,
+        String impactAnalysisJson,
+        String fixProposalJson,
+        String verificationReportJson,
+        String safetyReportJson,
+        String releasePlanJson,
         String correlatedCommitSha,
         String rootCauseHypothesis,
         String matchedRunbookRefsJson,
@@ -295,6 +306,24 @@ public final class PlatformDtos {
         Instant detectedAt,
         Instant resolvedAt,
         Instant createdAt
+    ) {}
+
+    public record IncidentTimelineEventDto(
+        UUID id,
+        UUID incidentId,
+        String eventType,
+        String actorType,
+        String actorId,
+        String summary,
+        String metadataJson,
+        Instant occurredAt
+    ) {}
+
+    public record IncidentDetailDto(
+        IncidentDto incident,
+        List<IncidentTimelineEventDto> timeline,
+        DeploymentDto linkedDeployment,
+        Map<String, Object> observabilityContext
     ) {}
 
     public record AuditEventDto(

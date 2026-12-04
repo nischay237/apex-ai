@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
@@ -15,7 +16,6 @@ from app.core.schemas import (
     RagSearchRequest,
     RepoGraphRequest,
     SecurityScanApiRequest,
-    SreInvestigateRequest,
     WorkflowStartCommand,
 )
 from app.evaluation.rag_benchmark import run_100q_rag_benchmark
@@ -189,15 +189,94 @@ async def sre_investigate(
     x_apex_signature: str | None = Header(default=None),
 ) -> dict[str, Any]:
     raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
-    req = SreInvestigateRequest.model_validate_json(raw)
-    res = workflow_runner.sre.investigate(
-        organization_id=req.organization_id,
-        deployment=None,
-        title=req.title,
-        description=req.description,
-        recent_logs=req.recent_logs,
+    body = json.loads(raw.decode("utf-8"))
+    from app.reliability.delivery_pipeline import run_root_cause_analysis
+
+    return run_root_cause_analysis(
+        organization_id=str(body.get("organization_id", "")),
+        title=str(body.get("title", "")),
+        description=str(body.get("description", "")),
+        affected_service=str(body.get("affected_service", "")),
+        recent_logs=list(body.get("recent_logs") or []),
+        evidence=body.get("evidence") if isinstance(body.get("evidence"), dict) else None,
+        repository_id=body.get("repository_id"),
+        rag_engine=workflow_runner.rag,
     )
-    return res.model_dump()
+
+
+@app.post("/api/v1/impact/simulate")
+async def impact_simulate(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    body = json.loads(raw.decode("utf-8"))
+    from app.reliability.delivery_pipeline import simulate_change_impact
+
+    return simulate_change_impact(
+        organization_id=str(body.get("organization_id", "")),
+        repository_id=str(body.get("repository_id", "default")),
+        target_files=list(body.get("target_files") or []),
+        files_content=body.get("files") if isinstance(body.get("files"), dict) else None,
+        proposed_sql=str(body.get("proposed_sql", "")),
+        graph_store=repo_graph_store,
+    )
+
+
+@app.post("/api/v1/fixes/generate")
+async def fixes_generate(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    body = json.loads(raw.decode("utf-8"))
+    from app.reliability.delivery_pipeline import generate_safe_fix_proposal
+
+    return generate_safe_fix_proposal(
+        incident_id=str(body.get("incident_id", "")),
+        title=str(body.get("title", "")),
+        root_cause=str(body.get("root_cause", "")),
+        target_files=list(body.get("target_files") or []),
+        scanner=scanner_runner,
+    )
+
+
+@app.post("/api/v1/verification/run")
+async def verification_run(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    body = json.loads(raw.decode("utf-8"))
+    from app.reliability.delivery_pipeline import run_automated_verification
+
+    return run_automated_verification(
+        unified_diff=str(body.get("unified_diff", "")),
+        target_tests=list(body.get("target_tests") or []),
+        max_attempts=int(body.get("max_attempts", 2)),
+        simulate_first_attempt_failure=bool(body.get("simulate_first_attempt_failure", False)),
+    )
+
+
+@app.post("/api/v1/safety/analyze")
+async def safety_analyze(
+    request: Request,
+    x_apex_timestamp: str | None = Header(default=None),
+    x_apex_signature: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw = await _verify_internal_request(request, x_apex_timestamp, x_apex_signature)
+    body = json.loads(raw.decode("utf-8"))
+    from app.reliability.delivery_pipeline import analyze_performance_and_db_safety
+
+    return analyze_performance_and_db_safety(
+        before_metrics=body.get("before_metrics"),
+        after_metrics=body.get("after_metrics"),
+        migration_sql=str(body.get("migration_sql", "")),
+        use_sample_demo=bool(body.get("use_sample_demo", False)),
+    )
 
 
 @app.get("/api/v1/evaluations/benchmark")

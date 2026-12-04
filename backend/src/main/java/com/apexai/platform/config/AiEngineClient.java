@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Resilience4j-protected (CircuitBreaker + Bulkhead) authenticated HTTP client
@@ -131,6 +132,23 @@ public class AiEngineClient {
                     .body(String.class);
             })
         );
+    }
+
+    @SuppressWarnings("unchecked")
+    public Optional<Map<String, Object>> postSignedForMap(String path, Map<String, Object> payload) {
+        if (baseUrl.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            String raw = postSignedForString(path, payload);
+            if (raw == null || raw.isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(new LinkedHashMap<>(objectMapper.readValue(raw, Map.class)));
+        } catch (Exception ex) {
+            log.warn("AI Engine map call to {} failed (cbState={}): {}", path, circuitBreaker.getState(), ex.getMessage());
+            return Optional.empty();
+        }
     }
 
     public boolean isHealthy() {
