@@ -59,4 +59,4 @@ flowchart TD
 - [Event-Driven Architecture](event-driven-architecture.md)
 - [Sandbox Architecture](sandbox-architecture.md)
 - [Database Schema](database-schema.md)
-- [Architecture Decisions](ARCHITECTURE_DECISIONS.md)
+- [Architecture Decisions](architecture-decisions.md)

@@ -73,7 +73,7 @@ groups:
         annotations:
           summary: "Un-replayed Dead-Letter Queue (DLQ) events detected"
           description: "One or more outbox events failed after MAX_RETRIES and moved to dead_letter_events; triage and replay via API."
-          runbook: "docs/FAILURE_RECOVERY.md"
+          runbook: "docs/failure-recovery.md"
 
       - alert: ApexAiEngineWorkflowErrorSpike
         expr: increase(apex_ai_workflow_starts_total[15m]) > 0 and up{job="apex-ai-engine"} == 0
