@@ -8,14 +8,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,12 +38,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int generalLimit;
     private final int authLimit;
     private final ObjectProvider<StringRedisTemplate> redisProvider;
+    private final ObjectMapper objectMapper;
     private final ConcurrentHashMap<String, WindowCounter> windows = new ConcurrentHashMap<>();
 
     public RateLimitFilter(ApexProperties properties, ObjectProvider<StringRedisTemplate> redisProvider) {
+        this(properties, redisProvider, new ObjectMapper());
+    }
+
+    @Autowired
+    public RateLimitFilter(
+        ApexProperties properties,
+        ObjectProvider<StringRedisTemplate> redisProvider,
+        ObjectMapper objectMapper
+    ) {
         this.generalLimit = Math.max(30, properties.rateLimit().requestsPerMinute());
         this.authLimit = Math.max(5, properties.rateLimit().authRequestsPerMinute());
         this.redisProvider = redisProvider;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -70,11 +84,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (count > limit) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setHeader("Retry-After", "60");
-            response.setContentType("application/json");
-            String traceId = ApiResponse.currentTraceId();
-            response.getWriter().write(
-                "{\"success\":false,\"data\":null,\"error\":{\"code\":\"RATE_LIMIT_EXCEEDED\",\"message\":\"Too many requests. Retry later.\",\"fieldErrors\":null},\"traceId\":\"" + traceId + "\"}"
-            );
+            response.setContentType("application/json;charset=UTF-8");
+            byte[] body = objectMapper
+                .writeValueAsString(ApiResponse.fail("RATE_LIMIT_EXCEEDED", "Too many requests. Retry later."))
+                .getBytes(StandardCharsets.UTF_8);
+            response.getOutputStream().write(body);
             return;
         }
 

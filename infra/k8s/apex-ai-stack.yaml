@@ -23,17 +23,30 @@ spec:
       labels:
         app: apex-backend
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: backend
-          image: ghcr.io/nischay237/apex-ai-backend:latest
+          image: ghcr.io/nischay237/apex-ai-backend:main
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8080
           envFrom:
             - secretRef:
                 name: apex-backend-secrets
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -53,6 +66,9 @@ spec:
             limits:
               cpu: "2000m"
               memory: "1536Mi"
+      volumes:
+        - name: tmp-volume
+          emptyDir: {}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -74,17 +90,30 @@ spec:
       labels:
         app: apex-ai-engine
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: ai-engine
-          image: ghcr.io/nischay237/apex-ai-engine:latest
+          image: ghcr.io/nischay237/apex-ai-engine:main
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8000
           envFrom:
             - secretRef:
                 name: apex-ai-engine-secrets
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /health
@@ -98,6 +127,9 @@ spec:
             limits:
               cpu: "2000m"
               memory: "2Gi"
+      volumes:
+        - name: tmp-volume
+          emptyDir: {}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

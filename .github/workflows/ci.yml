@@ -132,7 +132,7 @@ jobs:
       - name: SAST Scan (Semgrep OWASP Top 10)
         run: |
           python -m pip install --quiet "semgrep>=1.100.0"
-          semgrep scan --config p/owasp-top-ten --severity ERROR --error --metrics=off .
+          semgrep scan --config p/owasp-top-ten --severity ERROR --error --metrics=off --json-output=semgrep-report.json .
 
       - name: Vulnerability & Misconfiguration Gate — CRITICAL Blocking (Trivy FS)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -187,6 +187,7 @@ jobs:
           name: apex-ai-supply-chain-artifacts
           path: |
             apex-ai-sbom.cdx.json
+            semgrep-report.json
             trivy-high-report.json
             osv-report.json
           if-no-files-found: warn
