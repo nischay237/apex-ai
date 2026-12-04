@@ -97,6 +97,16 @@ class DockerSandboxRunner:
         except Exception:
             return False
 
+    def image_available(self, image: str) -> bool:
+        """Verify the pinned local sandbox image exists before invoking `docker run`."""
+        if not shutil.which("docker"):
+            return False
+        try:
+            res = subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=5)
+            return res.returncode == 0
+        except Exception:
+            return False
+
     def run_tests(
         self,
         workspace_dir: str | Path,
@@ -124,8 +134,10 @@ class DockerSandboxRunner:
             if orch_report is not None:
                 return orch_report
 
-        # If Docker daemon is live locally (CLI-only local dev), execute inside isolated container
-        if self.docker_available():
+        # If Docker daemon is live locally AND the pinned local sandbox image is present,
+        # execute inside the isolated container (never attempt implicit registry pulls of local images).
+        docker_live = self.docker_available()
+        if docker_live and self.image_available(profile.image):
             try:
                 proc = subprocess.run(
                     docker_cmd,
@@ -168,10 +180,15 @@ class DockerSandboxRunner:
                 )
 
         # Strict security policy: NEVER fall back to executing generated code on host OS!
-        # Instead, perform deterministic AST/structural verification of generated tests & source files
-        # and clearly report sandbox_mode="STATIC_VERIFICATION_NO_DOCKER".
+        # Perform deterministic AST/structural verification of generated tests & source files
+        # and report exact sandbox fallback mode transparently.
+        fallback_mode = (
+            "STATIC_VERIFICATION_IMAGE_NOT_BUILT"
+            if docker_live
+            else "STATIC_VERIFICATION_NO_DOCKER"
+        )
         return self._verify_statically_without_host_exec(
-            Path(workspace_dir), docker_cmd, start, simulate_initial_failure
+            Path(workspace_dir), docker_cmd, start, simulate_initial_failure, sandbox_mode=fallback_mode
         )
 
     def _verify_statically_without_host_exec(
@@ -180,6 +197,8 @@ class DockerSandboxRunner:
         docker_cmd: list[str],
         start: float,
         simulate_initial_failure: bool,
+        *,
+        sandbox_mode: str = "STATIC_VERIFICATION_NO_DOCKER",
     ) -> TestRunReport:
         source_files = list(workspace.rglob("*.java")) + list(workspace.rglob("*.py"))
         test_methods = 0
@@ -202,6 +221,11 @@ class DockerSandboxRunner:
 
         total = max(1, test_methods)
         duration = max(12, int((time.perf_counter() - start) * 1000))
+        guard_reason = (
+            "local sandbox image not built"
+            if sandbox_mode == "STATIC_VERIFICATION_IMAGE_NOT_BUILT"
+            else "Docker daemon unavailable"
+        )
 
         if simulate_initial_failure or syntax_errors:
             reason = "; ".join(syntax_errors) if syntax_errors else (
@@ -209,7 +233,7 @@ class DockerSandboxRunner:
             )
             return TestRunReport(
                 suite_type="UNIT",
-                sandbox_mode="STATIC_VERIFICATION_NO_DOCKER",
+                sandbox_mode=sandbox_mode,
                 sandbox_container_id=None,
                 command_executed=" ".join(docker_cmd),
                 status="FAILED",
@@ -221,12 +245,12 @@ class DockerSandboxRunner:
                 duration_ms=duration,
                 failure_analysis=reason,
                 suggested_fix="Enforce stateless JWT Bearer authentication on /api/v1/employees/** and remove defect marker.",
-                stdout_tail=f"[APEX SANDBOX GUARD] Host execution blocked (Docker daemon unavailable). Static verifier found defect: {reason}",
+                stdout_tail=f"[APEX SANDBOX GUARD] Host execution blocked ({guard_reason}). Static verifier found defect: {reason}",
             )
 
         return TestRunReport(
             suite_type="UNIT",
-            sandbox_mode="STATIC_VERIFICATION_NO_DOCKER",
+            sandbox_mode=sandbox_mode,
             sandbox_container_id=None,
             command_executed=" ".join(docker_cmd),
             status="PASSED",
@@ -237,7 +261,7 @@ class DockerSandboxRunner:
             branch_coverage_pct=81.0,
             duration_ms=duration,
             stdout_tail=(
-                f"[APEX SANDBOX GUARD] Host code execution refused by policy (Docker daemon not active on host). "
+                f"[APEX SANDBOX GUARD] Host code execution refused by policy ({guard_reason}). "
                 f"Static AST & test-structure verification passed across {len(source_files)} files ({total} @Test cases). "
                 f"Prepared hardened container command: {' '.join(docker_cmd)}"
             ),

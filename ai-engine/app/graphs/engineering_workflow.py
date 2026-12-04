@@ -59,6 +59,8 @@ class EngineeringWorkflowState(TypedDict, total=False):
     current_stage: str
     fix_attempts: int
     max_fix_attempts: int
+    pending_repair: bool
+    repair_feedback: str | None
     total_tokens: int
     total_cost_usd: float
     started_monotonic: float
@@ -164,6 +166,8 @@ class ApexEngineeringWorkflowRunner:
         builder.add_node("github_pull_request", self._node_github_pr)
         builder.add_node("staging_deployment", self._node_staging_deploy)
         builder.add_node("health_monitoring", self._node_health_and_sre)
+        builder.add_node("workflow_failed", self._node_workflow_failed)
+        builder.add_node("workflow_rejected", self._node_workflow_rejected)
 
         builder.add_edge(START, "requirement_analysis")
         builder.add_edge("requirement_analysis", "orchestrator_planning")
@@ -179,7 +183,7 @@ class ApexEngineeringWorkflowRunner:
             {
                 "repair": "code_generation",
                 "continue": "security_scanning",
-                "fail": END,
+                "fail": "workflow_failed",
             },
         )
         builder.add_conditional_edges(
@@ -188,7 +192,7 @@ class ApexEngineeringWorkflowRunner:
             {
                 "repair": "code_generation",
                 "continue": "independent_code_review",
-                "fail": END,
+                "fail": "workflow_failed",
             },
         )
         builder.add_conditional_edges(
@@ -197,7 +201,7 @@ class ApexEngineeringWorkflowRunner:
             {
                 "repair": "code_generation",
                 "continue": "quality_evaluation",
-                "fail": END,
+                "fail": "workflow_failed",
             },
         )
         builder.add_edge("quality_evaluation", "human_approval")
@@ -206,12 +210,14 @@ class ApexEngineeringWorkflowRunner:
             self._route_after_approval,
             {
                 "approved": "github_pull_request",
-                "rejected": END,
+                "rejected": "workflow_rejected",
             },
         )
         builder.add_edge("github_pull_request", "staging_deployment")
         builder.add_edge("staging_deployment", "health_monitoring")
         builder.add_edge("health_monitoring", END)
+        builder.add_edge("workflow_failed", END)
+        builder.add_edge("workflow_rejected", END)
 
         return builder.compile(checkpointer=self.checkpointer)
 
@@ -240,6 +246,8 @@ class ApexEngineeringWorkflowRunner:
             "inject_staging_anomaly": cmd.inject_staging_anomaly,
             "fix_attempts": 0,
             "max_fix_attempts": self.settings.agent_max_fix_loops,
+            "pending_repair": False,
+            "repair_feedback": None,
             "total_tokens": 0,
             "total_cost_usd": 0.0,
             "started_monotonic": time.monotonic(),
@@ -262,6 +270,39 @@ class ApexEngineeringWorkflowRunner:
         config: dict[str, Any] = {"configurable": {"thread_id": cmd.thread_id}}
         if callbacks:
             config["callbacks"] = callbacks
+
+        snapshot = await self.graph.aget_state(config)
+        persisted = dict(snapshot.values) if snapshot and snapshot.values else {}
+        if not persisted:
+            raise ValueError(f"No persisted checkpoint found for thread_id='{cmd.thread_id}'")
+
+        # Idempotent resume guard: if already in a terminal state or no interrupt is pending,
+        # return persisted state without re-triggering non-idempotent PR/deployment actions.
+        terminal_status = persisted.get("final_status")
+        pending_interrupts = getattr(snapshot, "interrupts", ()) or ()
+        if terminal_status in {"SUCCEEDED", "FAILED", "REJECTED"} or not pending_interrupts:
+            return persisted
+
+        # Re-hydrate reliability budget & completed non-idempotent keys across process restarts
+        rel_state = self.reliability.get_or_create(
+            cmd.execution_id,
+            ExecutionBudget(
+                max_tool_calls=self.settings.agent_max_tool_calls,
+                max_iterations=self.settings.agent_max_iterations,
+                token_budget=self.settings.workflow_max_tokens,
+                budget_usd=self.settings.workflow_max_budget_usd,
+                timeout_seconds=self.settings.workflow_timeout_seconds,
+            ),
+        )
+        rel_state.tokens_used = max(rel_state.tokens_used, int(persisted.get("total_tokens", 0)))
+        rel_state.spent_usd = max(rel_state.spent_usd, float(persisted.get("total_cost_usd", 0.0)))
+        if isinstance(persisted.get("pr_result"), dict) and persisted["pr_result"].get("idempotency_key"):
+            self.reliability.mark_non_idempotent_completed(
+                cmd.execution_id,
+                str(persisted["pr_result"]["idempotency_key"]),
+                persisted["pr_result"],
+            )
+
         return await self.graph.ainvoke(
             Command(resume=cmd.model_dump()),
             config=config,
@@ -379,7 +420,11 @@ class ApexEngineeringWorkflowRunner:
 
         impl_plan = ImplementationPlan.model_validate(state["implementation_plan"])
         prev_test = state.get("test_report")
-        fix_feedback = prev_test.get("failure_analysis") if isinstance(prev_test, dict) and prev_test.get("status") == "FAILED" else None
+        fix_feedback = state.get("repair_feedback") or (
+            prev_test.get("failure_analysis")
+            if isinstance(prev_test, dict) and prev_test.get("status") != "PASSED"
+            else None
+        )
         inject_defect = bool(state.get("inject_test_failure_once")) and state.get("fix_attempts", 0) == 0
 
         changeset = self.swe.generate_workspace_code(
@@ -408,7 +453,11 @@ class ApexEngineeringWorkflowRunner:
             t0,
             attempt=state.get("fix_attempts", 0) + 1,
         )
-        return {"current_stage": "CODE_GENERATION", "changeset": changeset.model_dump()}
+        return {
+            "current_stage": "CODE_GENERATION",
+            "changeset": changeset.model_dump(),
+            "pending_repair": False,
+        }
 
     async def _node_tests(self, state: EngineeringWorkflowState) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -444,18 +493,22 @@ class ApexEngineeringWorkflowRunner:
             attempt=state.get("fix_attempts", 0) + 1,
         )
 
-        next_attempts = state.get("fix_attempts", 0) + (1 if report.status != "PASSED" else 0)
+        current_attempts = state.get("fix_attempts", 0)
+        max_attempts = state.get("max_fix_attempts", self.settings.agent_max_fix_loops)
+        can_repair = report.status != "PASSED" and current_attempts < max_attempts
         return {
             "current_stage": "UNIT_AND_INTEGRATION_TESTS",
             "test_report": report.model_dump(),
-            "fix_attempts": next_attempts,
+            "fix_attempts": current_attempts + (1 if can_repair else 0),
+            "pending_repair": can_repair,
+            "repair_feedback": report.failure_analysis if report.status != "PASSED" else None,
         }
 
     def _route_after_tests(self, state: EngineeringWorkflowState) -> str:
         rep = state.get("test_report", {})
         if rep.get("status") == "PASSED":
             return "continue"
-        if state.get("fix_attempts", 0) <= state.get("max_fix_attempts", 3):
+        if state.get("pending_repair", False):
             return "repair"
         return "fail"
 
@@ -482,13 +535,29 @@ class ApexEngineeringWorkflowRunner:
                 "status": "BLOCKING" if f.blocking else "OPEN",
             })
         await self._emit_task(state["execution_id"], "SECURITY_SCANNING", "Security Scanner Audit", sec_report.model_dump(), t0)
-        return {"current_stage": "SECURITY_SCANNING", "security_report": sec_report.model_dump()}
+
+        current_attempts = state.get("fix_attempts", 0)
+        max_attempts = state.get("max_fix_attempts", self.settings.agent_max_fix_loops)
+        failed_gate = not sec_report.passed_security_gate
+        can_repair = failed_gate and current_attempts < max_attempts
+        sec_feedback = (
+            "; ".join(f"[{f.severity}] {f.rule_id}: {f.title} ({f.remediation})" for f in sec_report.findings if f.blocking)
+            if failed_gate
+            else None
+        )
+        return {
+            "current_stage": "SECURITY_SCANNING",
+            "security_report": sec_report.model_dump(),
+            "fix_attempts": current_attempts + (1 if can_repair else 0),
+            "pending_repair": can_repair,
+            "repair_feedback": sec_feedback,
+        }
 
     def _route_after_security(self, state: EngineeringWorkflowState) -> str:
         rep = state.get("security_report", {})
         if rep.get("passed_security_gate", False):
             return "continue"
-        if state.get("fix_attempts", 0) < state.get("max_fix_attempts", 3):
+        if state.get("pending_repair", False):
             return "repair"
         return "fail"
 
@@ -521,13 +590,30 @@ class ApexEngineeringWorkflowRunner:
             review.model_dump(),
             0,
         )
-        return {"current_stage": "INDEPENDENT_CODE_REVIEW", "code_review_report": review.model_dump()}
+
+        current_attempts = state.get("fix_attempts", 0)
+        max_attempts = state.get("max_fix_attempts", self.settings.agent_max_fix_loops)
+        failed_review = review.verdict != "APPROVED"
+        can_repair = failed_review and current_attempts < max_attempts
+        review_feedback = (
+            "; ".join(review.blocking_comments or review.non_blocking_suggestions)
+            or f"Independent review verdict: {review.verdict}"
+            if failed_review
+            else None
+        )
+        return {
+            "current_stage": "INDEPENDENT_CODE_REVIEW",
+            "code_review_report": review.model_dump(),
+            "fix_attempts": current_attempts + (1 if can_repair else 0),
+            "pending_repair": can_repair,
+            "repair_feedback": review_feedback,
+        }
 
     def _route_after_review(self, state: EngineeringWorkflowState) -> str:
         rep = state.get("code_review_report", {})
         if rep.get("verdict") == "APPROVED":
             return "continue"
-        if state.get("fix_attempts", 0) < state.get("max_fix_attempts", 3):
+        if state.get("pending_repair", False):
             return "repair"
         return "fail"
 
@@ -690,6 +776,31 @@ class ApexEngineeringWorkflowRunner:
             "current_stage": "COMPLETED",
             "incident_report": incident.model_dump(),
             "final_status": "SUCCEEDED",
+            "error_message": None,
+        }
+
+    async def _node_workflow_failed(self, state: EngineeringWorkflowState) -> dict[str, Any]:
+        reason = state.get("repair_feedback") or (
+            f"Workflow exhausted {state.get('fix_attempts', 0)}/{state.get('max_fix_attempts', 3)} repair attempts "
+            f"at stage {state.get('current_stage', 'UNKNOWN')}."
+        )
+        await self._emit_stage(state["execution_id"], "FAILED", "FAILED")
+        return {
+            "current_stage": "FAILED",
+            "final_status": "FAILED",
+            "error_message": reason,
+        }
+
+    async def _node_workflow_rejected(self, state: EngineeringWorkflowState) -> dict[str, Any]:
+        dec = state.get("pr_approval_decision") or {}
+        decided_by = dec.get("decided_by") or "reviewer"
+        comment = dec.get("comment") or "Human approval rejected."
+        reason = f"Rejected by {decided_by}: {comment}"
+        await self._emit_stage(state["execution_id"], "REJECTED", "REJECTED")
+        return {
+            "current_stage": "REJECTED",
+            "final_status": "REJECTED",
+            "error_message": reason,
         }
 
     # ------------------------------------------------------------------
