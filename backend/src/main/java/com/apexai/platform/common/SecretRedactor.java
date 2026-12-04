@@ -33,7 +33,8 @@ public class SecretRedactor {
             if (i == 6) {
                 result = p.matcher(result).replaceAll("$1$2[REDACTED_SECRET]");
             } else if (i == 7) {
-                result = p.matcher(result).replaceAll("$1://[REDACTED_USER]:[REDACTED_PASSWORD]@");
+                // Redaction mask string (not a credential)
+                result = p.matcher(result).replaceAll("$1://[REDACTED_USER]:[REDACTED_PASSWORD]@"); // nosemgrep: generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri
             } else {
                 result = p.matcher(result).replaceAll("[REDACTED_SECRET]");
             }

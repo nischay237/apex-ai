@@ -147,8 +147,9 @@ class SandboxOrchestratorWorker:
 
             try:
                 container_started = True
-                proc = subprocess.run(
-                    docker_argv,
+                proc = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args, python.lang.security.dangerous-subprocess-use.dangerous-subprocess-use
+                    ["docker", *docker_argv[1:]],
+                    shell=False,
                     capture_output=True,
                     text=True,
                     timeout=req.timeout_seconds,

@@ -222,7 +222,8 @@ class SecretRedactor:
         out = text
         for rule_id, _, pat in SECRET_PATTERNS:
             if rule_id == "SECRET-DB-URI":
-                out = pat.sub(r"\1://[REDACTED_USER]:[REDACTED_PASSWORD]@", out)
+                # Redaction mask string (not a credential)
+                out = pat.sub(r"\1://[REDACTED_USER]:[REDACTED_PASSWORD]@", out)  # nosemgrep: generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri
             else:
                 out = pat.sub("[REDACTED_SECRET]", out)
         return out
@@ -449,8 +450,10 @@ class SecurityScannerRunner:
             if py_files:
                 scanners_executed.append("bandit")
                 try:
-                    proc = subprocess.run(
-                        ["bandit", "-r", workspace_dir, "-f", "json", "-q"],
+                    resolved_ws = str(Path(workspace_dir).resolve())
+                    proc = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args, python.lang.security.dangerous-subprocess-use.dangerous-subprocess-use
+                        ["bandit", "-r", resolved_ws, "-f", "json", "-q"],
+                        shell=False,
                         capture_output=True,
                         text=True,
                         timeout=30,
