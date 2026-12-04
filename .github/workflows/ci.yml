@@ -315,29 +315,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Deploy & Verify Staging Cluster
-        if: ${{ secrets.STAGING_KUBECONFIG != '' }}
+      - name: Deploy & Verify Staging Cluster (or Report Unconfigured Target)
         env:
           KUBECONFIG_B64: ${{ secrets.STAGING_KUBECONFIG }}
           STAGING_SMOKE_URL: ${{ vars.STAGING_SMOKE_URL }}
+          IMAGE_OWNER: ${{ needs.container-build-and-sign.outputs.image_owner }}
+          IMAGE_TAG: ${{ needs.container-build-and-sign.outputs.image_tag }}
         run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "::warning::Staging cluster deployment skipped: secret STAGING_KUBECONFIG is not configured in GitHub Environment 'staging'."
+            echo "### Staging Deployment Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Built & signed immutable image tag: \`${IMAGE_TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Action required: configure \`STAGING_KUBECONFIG\` (base64 kubeconfig) and optional \`STAGING_SMOKE_URL\` variable in GitHub Environment **staging**." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           mkdir -p "$HOME/.kube"
           echo "$KUBECONFIG_B64" | base64 --decode > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
           chmod +x infra/scripts/deploy-and-verify.sh
-          ./infra/scripts/deploy-and-verify.sh \
-            "apex-ai-staging" \
-            "${{ needs.container-build-and-sign.outputs.image_owner }}" \
-            "${{ needs.container-build-and-sign.outputs.image_tag }}" \
-            "${STAGING_SMOKE_URL}"
-
-      - name: Report Unconfigured Staging Target (No Fabricated Deploy)
-        if: ${{ secrets.STAGING_KUBECONFIG == '' }}
-        run: |
-          echo "::warning::Staging cluster deployment skipped: secret STAGING_KUBECONFIG is not configured in GitHub Environment 'staging'."
-          echo "### Staging Deployment Skipped" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Built & signed immutable image tag: \`${{ needs.container-build-and-sign.outputs.image_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Action required: configure \`STAGING_KUBECONFIG\` (base64 kubeconfig) and optional \`STAGING_SMOKE_URL\` variable in GitHub Environment **staging**." >> "$GITHUB_STEP_SUMMARY"
+          ./infra/scripts/deploy-and-verify.sh "apex-ai-staging" "${IMAGE_OWNER}" "${IMAGE_TAG}" "${STAGING_SMOKE_URL}"
 
   deploy-production:
     name: Production Promotion (Manual Approval + Cosign Verify + Rollback)
@@ -349,17 +345,21 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Cosign for Pre-Deployment Signature Verification
-        if: ${{ secrets.PROD_KUBECONFIG != '' }}
         uses: sigstore/cosign-installer@v4.1.4
 
       - name: Verify Signed Artifacts & Roll Out to Production
-        if: ${{ secrets.PROD_KUBECONFIG != '' }}
         env:
           KUBECONFIG_B64: ${{ secrets.PROD_KUBECONFIG }}
           PROD_SMOKE_URL: ${{ vars.PROD_SMOKE_URL }}
           OWNER: ${{ needs.container-build-and-sign.outputs.image_owner }}
-          TAG: ${{ inputs.promote_sha || needs.container-build-and-sign.outputs.image_tag }}
+          TAG: ${{ github.event.inputs.promote_sha || needs.container-build-and-sign.outputs.image_tag }}
         run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "::warning::Production rollout skipped: secret PROD_KUBECONFIG is not configured in GitHub Environment 'production'."
+            echo "### Production Rollout Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Action required: configure \`PROD_KUBECONFIG\` and required reviewers in GitHub Environment **production**." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           for svc in apex-ai-backend apex-ai-engine; do
             cosign verify "ghcr.io/${OWNER}/${svc}:${TAG}" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
@@ -370,10 +370,3 @@ jobs:
           chmod 600 "$HOME/.kube/config"
           chmod +x infra/scripts/deploy-and-verify.sh
           ./infra/scripts/deploy-and-verify.sh "apex-ai" "${OWNER}" "${TAG}" "${PROD_SMOKE_URL}"
-
-      - name: Report Unconfigured Production Target (No Fabricated Deploy)
-        if: ${{ secrets.PROD_KUBECONFIG == '' }}
-        run: |
-          echo "::warning::Production rollout skipped: secret PROD_KUBECONFIG is not configured in GitHub Environment 'production'."
-          echo "### Production Rollout Skipped" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Action required: configure \`PROD_KUBECONFIG\` and required reviewers in GitHub Environment **production**." >> "$GITHUB_STEP_SUMMARY"
