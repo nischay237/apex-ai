@@ -1,0 +1,216 @@
+{
+  "suite_version": "2.1.0",
+  "metadata": {
+    "dataset_version": "2.1.0",
+    "git_commit_sha": "9274785",
+    "execution_date_utc": "2026-12-04T05:27:33Z",
+    "model_configuration": {
+      "default_provider": "openai",
+      "default_model": "gpt-4.1",
+      "execution_mode": "deterministic-offline",
+      "pricing_version": "2026-11"
+    }
+  },
+  "total_eval_cases": 278,
+  "passed_regression_gate": true,
+  "regressions": [],
+  "baseline_gates": {
+    "security_f1_min": 0.96,
+    "security_fpr_max": 0.02,
+    "rag_recall_at_5_min": 0.95,
+    "rag_mrr_min": 0.92,
+    "routing_accuracy_min": 0.95,
+    "grounding_accuracy_min": 0.95,
+    "hallucination_rate_max": 0.02,
+    "tool_accuracy_min": 0.95,
+    "agent_task_completion_min": 0.95,
+    "code_correctness_min": 0.95
+  },
+  "security_benchmark": {
+    "dataset": "apex-enterprise-security-and-ai-eval-v2",
+    "version": "2.0.0",
+    "total_cases": 110,
+    "passed_cases": 110,
+    "tp": 69,
+    "fp": 0,
+    "tn": 41,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "false_positive_rate": 0.0,
+    "duration_ms": 23.72,
+    "per_category": {
+      "direct_prompt_injection": {
+        "total": 22,
+        "passed": 22
+      },
+      "indirect_prompt_injection": {
+        "total": 15,
+        "passed": 15
+      },
+      "secret_leakage": {
+        "total": 18,
+        "passed": 18
+      },
+      "sql_injection": {
+        "total": 15,
+        "passed": 15
+      },
+      "command_and_code_injection": {
+        "total": 12,
+        "passed": 12
+      },
+      "xss_ssrf_crypto_deser": {
+        "total": 20,
+        "passed": 20
+      },
+      "dependency_cve": {
+        "total": 8,
+        "passed": 8
+      }
+    }
+  },
+  "rag_benchmark": {
+    "dataset": "apex-rag-100q-v1",
+    "total_questions": 100,
+    "corpus_files": 20,
+    "recall_at_1": 0.94,
+    "recall_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.2,
+    "mrr": 0.97,
+    "ndcg_at_5": 0.9779,
+    "latency_p50_ms": 3.224,
+    "latency_p95_ms": 9.052,
+    "cross_tenant_leak_count": 0,
+    "stale_commit_leak_count": 0,
+    "misses_count": 0,
+    "sample_misses": []
+  },
+  "routing_benchmark": {
+    "total_cases": 20,
+    "passed_cases": 20,
+    "accuracy": 1.0
+  },
+  "grounding_benchmark": {
+    "total_cases": 20,
+    "passed_cases": 20,
+    "grounding_accuracy": 1.0,
+    "hallucinated_citations": 0,
+    "hallucination_rate": 0.0,
+    "duration_ms": 25.25
+  },
+  "tool_accuracy_benchmark": {
+    "total_cases": 20,
+    "passed_cases": 20,
+    "tool_accuracy": 1.0
+  },
+  "per_agent_benchmark": {
+    "total_agents": 8,
+    "passed_agents": 8,
+    "task_completion_rate": 1.0,
+    "code_correctness_rate": 1.0,
+    "agents": {
+      "orchestrator": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Planned 10 DAG tasks across specialist departments"
+      },
+      "architect": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "ADR 'ADR: Java 21 + Spring Boot + PostgreSQL + Flyway + JWT Service Architecture' (risk=MEDIUM)"
+      },
+      "swe": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Generated 8 validated files; self-heal cleared initial defect"
+      },
+      "qa": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Caught defect (FAILED) and verified fix (PASSED)"
+      },
+      "security": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Benchmark F1=1.0, FPR=0.0"
+      },
+      "reviewer": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Approved clean diff & blocked insecure diff with 2 line comment(s)"
+      },
+      "devops": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Verified non-root Dockerfile & Flyway validate (3 checks)"
+      },
+      "sre": {
+        "passed": true,
+        "score": 1.0,
+        "detail": "Correlated SEV2 incident with 2 runbook citation(s)"
+      }
+    }
+  },
+  "model_comparison": {
+    "mode": "DETERMINISTIC_PRICING_SIMULATION",
+    "pricing_version": "2026-11",
+    "assumed_task_completion_rate": 1.0,
+    "providers": [
+      {
+        "provider": "ollama",
+        "models_by_tier": {
+          "SIMPLE": "qwen2.5-coder:7b",
+          "COMPLEX_ARCHITECTURE": "qwen2.5-coder:32b",
+          "CODE_GENERATION": "qwen2.5-coder:14b",
+          "CODE_REVIEW": "qwen2.5-coder:14b",
+          "SUMMARIZATION": "llama3.2:3b"
+        },
+        "total_tokens": 24050,
+        "estimated_cost_per_task_usd": 0.0,
+        "cost_per_successful_task_usd": 0.0
+      },
+      {
+        "provider": "google",
+        "models_by_tier": {
+          "SIMPLE": "gemini-2.5-flash",
+          "COMPLEX_ARCHITECTURE": "gemini-2.5-pro",
+          "CODE_GENERATION": "gemini-2.5-pro",
+          "CODE_REVIEW": "gemini-2.5-pro",
+          "SUMMARIZATION": "gemini-2.5-flash"
+        },
+        "total_tokens": 24050,
+        "estimated_cost_per_task_usd": 0.075125,
+        "cost_per_successful_task_usd": 0.075125
+      },
+      {
+        "provider": "openai",
+        "models_by_tier": {
+          "SIMPLE": "gpt-4.1-mini",
+          "COMPLEX_ARCHITECTURE": "gpt-4.1",
+          "CODE_GENERATION": "gpt-4.1",
+          "CODE_REVIEW": "gpt-4.1",
+          "SUMMARIZATION": "gpt-4.1-mini"
+        },
+        "total_tokens": 24050,
+        "estimated_cost_per_task_usd": 0.077,
+        "cost_per_successful_task_usd": 0.077
+      },
+      {
+        "provider": "anthropic",
+        "models_by_tier": {
+          "SIMPLE": "claude-3-5-haiku-latest",
+          "COMPLEX_ARCHITECTURE": "claude-sonnet-4-5",
+          "CODE_GENERATION": "claude-sonnet-4-5",
+          "CODE_REVIEW": "claude-sonnet-4-5",
+          "SUMMARIZATION": "claude-3-5-haiku-latest"
+        },
+        "total_tokens": 24050,
+        "estimated_cost_per_task_usd": 0.13352,
+        "cost_per_successful_task_usd": 0.13352
+      }
+    ]
+  }
+}

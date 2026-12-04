@@ -48,11 +48,10 @@ flowchart LR
 All counts below were executed directly against this repository (see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOLOGY.md)):
 
 - **Java 21 Control Plane (`mvn test`)**: **16 / 16 passed** (Argon2id auth, 11 negative cross-tenant `404` checks, Outbox/DLQ, Resilience4j, Redis/local cache, 6-state Evidence API).
-- **Python AI Engine (`pytest ai-engine/tests`)**: **25 / 25 passed** (9-agent separation of duties, durable SQLite crash-restart checkpointer, Hybrid RAG 100-Q benchmark `Recall@5=100% / MRR=0.97`, 230-case regression gate `1.00 F1 / 0% FPR`, AST Repository Intelligence Graph & blast-radius impact analysis).
-- **Sandbox Orchestrator (`pytest sandbox-orchestrator/tests`)**: **10 / 10 passed** (`8 / 8` container escape & policy attack vectors blocked).
+- **Python AI Engine (`pytest ai-engine/tests`)**: **36 / 36 passed** (9-agent separation of duties, line-level independent code review + patches, durable SQLite crash-restart checkpointer, bounded retries & idempotent resume, **Evaluation Engine 2.0 (`278` cases, `PASSED`)** with `1.00 F1 / 0% FPR`, `100% Recall@5 / 0.97 MRR`, `0%` hallucinated citations, `100%` tool policy accuracy, AST Repository Intelligence Graph).
+- **Sandbox Orchestrator (`pytest sandbox-orchestrator/tests`)**: **13 / 13 passed** (`11 / 11` container escape, symlink, secret-extraction, timeout-cleanup & fail-closed seccomp attack vectors verified).
 - **Frontend (`tsc --noEmit && npm test && npm run build`)**: **0 TypeScript errors**, **5 / 5 unit tests passed**, clean route-split production build.
-- **Flagship & Failure-Mode Runner (`scripts/run_flagship_and_failure_demo.py`)**: **10 / 10 scenarios verified**.
-- **Live HTTP Concurrency Load (`perf/run_live_load_test.py`)**: **700 / 700 requests (`0%` error rate)**.
+- **Evaluation Engine 2.0 Reports**: [docs/evaluation/eval-engine-v2-report.md](docs/evaluation/eval-engine-v2-report.md) · [docs/benchmarks.md](docs/benchmarks.md).
 
 > **Honest Local Limitations (`NOT_EXECUTED` without Docker / external keys):** PostgreSQL Testcontainers (`PostgresFlywayTestcontainersIT`), live Docker/gVisor container spawning, live `k6` CLI runs, live GitHub PR creation, and live external LLM API calls require Docker Desktop / `k6` / API credentials and are explicitly reported as `NOT_EXECUTED` or `NOT_CONFIGURED` rather than simulated. See [docs/known-limitations.md](docs/known-limitations.md).
 

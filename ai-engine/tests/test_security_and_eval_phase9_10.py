@@ -16,7 +16,7 @@ def test_phase9_110_case_security_and_full_evaluation_regression_gate():
     assert sec["false_positive_rate"] <= 0.02, f"Expected FPR <= 0.02, got {sec}"
 
     full = run_full_evaluation_suite()
-    assert full["total_eval_cases"] == 230  # 110 security + 100 RAG + 20 routing
+    assert full["total_eval_cases"] == 278  # 110 security + 100 RAG + 20 routing + 20 grounding + 20 tool + 8 agents
     assert full["passed_regression_gate"] is True, f"Regression gate failed: {full['regressions']}"
     assert full["routing_benchmark"]["accuracy"] == 1.0
 

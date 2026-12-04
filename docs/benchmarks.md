@@ -1,24 +1,42 @@
 # APEX AI — Verified Engineering Benchmarks & Test Summary
 
-All metrics below are **real, actually executed results** captured directly from test and benchmark commands in this repository (zero fabricated numbers).
+All metrics below are **real, actually executed results** generated directly from the automated test suites and **Evaluation Engine 2.0** (`docs/evaluation/eval-engine-v2-report.json`, dataset `2.1.0`, zero fabricated numbers).
 
 ## 1. Automated Verification Suites
 
-| Suite | Command | Result |
+| Suite | Command | Verified Result |
 |---|---|---|
-| Control Plane (Java 21 + Spring Boot 4) | `cd backend && mvn -B test` | **15 / 15 PASSED** (Auth/Argon2id/Lockout/RBAC, Cross-Tenant Isolation, Outbox/DLQ, Evidence Center, Resilience4j, Crypto/SSRF/Secrets) |
-| AI Execution Plane (Python 3.13 + LangGraph) | `cd ai-engine && pytest -v` | **23 / 23 PASSED** (9-Agent Orchestration, SQLite Crash-Restart Recovery, 100Q RAG, Complexity Router, Kafka Worker, 110-Case Security Eval, Unified Tool Auth) |
-| Sandbox Orchestrator (8-Vector Escape Suite) | `pytest sandbox-orchestrator/tests/test_sandbox_security.py -v` | **10 / 10 PASSED** (HMAC Auth + all 8 Container Escape & Policy Attack Vectors) |
-| Frontend Unit Tests & Production Build | `cd frontend && npm run typecheck && npm test && npm run build` | **3 / 3 Unit Tests PASSED**, 0 TypeScript errors, 0 `any` types, clean code-split Vite build (0 chunks > 500 kB) |
-| Flagship Happy-Path + 9 Failure Demos | `python scripts/run_flagship_and_failure_demo.py` | **10 / 10 Scenarios VERIFIED** ([flagship-demo-execution-report.json](evaluation/flagship-demo-execution-report.json)) |
-| PostgreSQL Testcontainers / Docker Runtime | `PostgresFlywayTestcontainersIT` / Live Docker Sandbox / `k6` full-stack | **`NOT EXECUTED` locally** (Docker daemon and `k6` CLI are not installed on this Windows host; configured for Linux CI runners) |
+| Control Plane (Java 21 + Spring Boot 4) | `cd backend && mvn -B test` | **16 / 16 PASSED** (Argon2id Auth/RBAC, 11 negative cross-tenant checks, Outbox/DLQ, Resilience4j, Evidence Center) |
+| AI Execution Plane (Python 3.13 + LangGraph) | `cd ai-engine && pytest -v` | **36 / 36 PASSED** (Workflow crash-restart recovery, bounded retries, idempotent resume, line-level independent review, Eval Engine 2.0, AST Repo Graph) |
+| Sandbox Orchestrator (11-Vector Escape Suite) | `cd sandbox-orchestrator && pytest tests/test_sandbox_security.py -v` | **13 / 13 PASSED** (HMAC Auth, symlink escape blocking, env isolation, orphan cleanup, fail-closed seccomp) |
+| Frontend Unit Tests & Production Build | `cd frontend && npm run typecheck && npm test && npm run build` | **5 / 5 Unit Tests PASSED**, 0 TypeScript errors, clean Vite production build |
+| PostgreSQL Testcontainers / Live Docker Runtime | `PostgresFlywayTestcontainersIT` / Live Docker Sandbox / `k6` CLI | **`NOT_EXECUTED` locally** without Docker Desktop / `k6`; configured for Linux CI runners |
 
-## 2. AI & Retrieval Evaluation Benchmarks (`230` Total Cases)
-- **Security & Prompt Injection (110 cases)**: `Precision = 1.0000`, `Recall = 1.0000`, `F1 = 1.0000`, `FPR = 0.00%`, `3.40 ms` ([full report](evaluation/security-and-eval-benchmark-report.md))
-- **Hybrid RAG Retrieval (100 questions)**: `Recall@1 = 94.0%`, `Recall@3 = 100.0%`, `Recall@5 = 100.0%`, `MRR = 0.9700`, `nDCG@5 = 0.9779`, `p50 = 0.40 ms`, `p95 = 0.682 ms`, `0` cross-tenant leaks, `0` stale-commit leaks ([full report](evaluation/rag-benchmark-report.md))
-- **Multi-Model Complexity Routing (20 tasks)**: `20 / 20` (`100.0%`)
+## 2. AI Evaluation Engine 2.0 (`278` Total Cases — Gate: `PASSED`)
 
-## 3. Live Concurrent FastAPI HTTP Load Test (`700` Requests)
+Full machine-readable and Markdown reports: [eval-engine-v2-report.json](evaluation/eval-engine-v2-report.json) · [eval-engine-v2-report.md](evaluation/eval-engine-v2-report.md)
+
+| Benchmark Suite | Cases | Primary Metric | Secondary Metric |
+|---|---:|---|---|
+| Security & Prompt Injection | 110 | `F1 = 1.0000` | `FPR = 0.0000` |
+| Hybrid RAG Retrieval | 100 | `Recall@5 = 1.0000` | `MRR = 0.9700`, `0` cross-tenant/stale leaks |
+| Complexity Routing | 20 | `Accuracy = 1.0000` | `20 / 20` |
+| Hallucination & Citation Grounding | 20 | `Grounding = 1.0000` | `Hallucination Rate = 0.0000` |
+| Tool Authorization Accuracy | 20 | `Accuracy = 1.0000` | `20 / 20` |
+| Per-Agent Specialist Evaluation | 8 | `Task Completion = 1.0000` | `Code Correctness = 1.0000` |
+
+## 3. Multi-Provider Cost Per Successful Task (`DETERMINISTIC_PRICING_SIMULATION`, pricing `2026-11`)
+
+Standardized 14-stage workflow profile (`24,050` tokens across `SIMPLE`, `COMPLEX_ARCHITECTURE`, `CODE_GENERATION`, `CODE_REVIEW`, and `SUMMARIZATION` tiers):
+
+| Provider | Est. Cost / Task (USD) | Cost / Successful Task (USD) |
+|---|---:|---:|
+| `ollama` (local) | `$0.000000` | `$0.000000` |
+| `google` (`gemini-2.5-flash` / `pro`) | `$0.075125` | `$0.075125` |
+| `openai` (`gpt-4.1-mini` / `gpt-4.1`) | `$0.077000` | `$0.077000` |
+| `anthropic` (`claude-3-5-haiku` / `sonnet-4-5`) | `$0.133520` | `$0.133520` |
+
+## 4. Live Concurrent FastAPI HTTP Load Test (`700` Requests)
 See full breakdown in [performance-testing.md](performance-testing.md):
 - `POST /api/v1/rag/search (HMAC)`: `2,845.0 RPS`, `p95 = 0.68 ms`, `0.0%` errors
 - `POST /api/v1/security/scan (HMAC)`: `2,656.1 RPS`, `p95 = 0.66 ms`, `0.0%` errors
