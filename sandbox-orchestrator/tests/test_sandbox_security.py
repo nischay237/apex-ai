@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -17,7 +16,11 @@ if str(ORCH_ROOT) not in sys.path:
     sys.path.insert(0, str(ORCH_ROOT))
 
 from app.main import _effective_secret, app  # noqa: E402
-from app.policy import SandboxExecutionRequest, SandboxPolicyEngine, SandboxPolicyViolation  # noqa: E402
+from app.policy import (  # noqa: E402
+    SandboxExecutionRequest,
+    SandboxPolicyEngine,
+    SandboxPolicyViolation,
+)
 
 client = TestClient(app)
 
@@ -189,3 +192,106 @@ def test_09_legitimate_execution_builds_hardened_flags_and_cleans_workspace():
     assert pol.status_code == 200
     assert pol.json()["network_mode_enforced"] == "none"
     assert pol.json()["non_root_enforced"] is True
+    assert "--ipc=none" in docker_cmd
+    assert "--name apex-sbx-" in docker_cmd
+
+
+def test_10_attack_vector_symlink_escape_blocked(tmp_path, monkeypatch):
+    # Static payload detection of symlink creation inside untrusted tests or build scripts
+    for fname, body in [
+        ("test_link.py", "import os\nos.symlink('/etc/passwd', 'leak.txt')\n"),
+        ("test_pathlib.py", "from pathlib import Path\nPath('p').symlink_to('/etc/shadow')\n"),
+        ("Makefile", "test:\n\tln -s /var/run/docker.sock ./sock\n"),
+    ]:
+        resp = _signed_post(_base_payload(files={fname: body}))
+        assert resp.status_code == 403, f"Expected 403 for symlink payload in {fname}"
+
+    # Direct host staging guard rejects pre-existing symlink even if policy bypassed
+    from app.worker import SandboxOrchestratorWorker
+
+    worker = SandboxOrchestratorWorker()
+    outside = tmp_path / "host_secret.txt"
+    outside.write_text("TOP_SECRET", encoding="utf-8")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    link_dir = ws / "subdir"
+    try:
+        link_dir.symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        # Windows without symlink privilege: simulate existing symlink entry deterministically
+        link_dir.mkdir()
+        monkeypatch.setattr(Path, "is_symlink", lambda p: p.name == "subdir")
+    with pytest.raises(SandboxPolicyViolation, match="Symlink detected"):
+        worker._stage_workspace_files(ws.resolve(), {"subdir/pwn.txt": "overwrite"})
+
+
+def test_11_attack_vector_secret_extraction_env_isolation_and_output_redaction(monkeypatch):
+    # Secret extraction attempts in source files must be blocked
+    for content in [
+        "import os\nprint(os.environ['SANDBOX_ORCHESTRATOR_SECRET'])\n",
+        "import os\nprint(os.environ['APEX_JWT_SIGNING_SECRET'])\n",
+        "open('/proc/1/environ').read()",
+    ]:
+        resp = _signed_post(_base_payload(files={"test_leak.py": content}))
+        assert resp.status_code == 403
+
+    # Verify child docker subprocess NEVER inherits host secrets & redacts leaked tokens
+    from app.worker import SandboxOrchestratorWorker
+
+    monkeypatch.setenv("SANDBOX_ORCHESTRATOR_SECRET", "super-secret-orchestrator-key-do-not-leak-1234")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-live-secret-token-should-never-appear-1234567890")
+    worker = SandboxOrchestratorWorker()
+    child_env = worker._minimal_subprocess_env()
+    assert "SANDBOX_ORCHESTRATOR_SECRET" not in child_env
+    assert "OPENAI_API_KEY" not in child_env
+
+    redacted = worker.policy.redact_output("leaked ghp_1234567890abcdefghij123456 and sk-abcdefghijklmnopqrstuvwx")
+    assert "ghp_" not in redacted
+    assert "sk-" not in redacted
+    assert "[REDACTED_SECRET]" in redacted
+
+
+def test_12_timeout_forces_orphan_container_cleanup_and_prod_seccomp_fail_closed(monkeypatch, tmp_path):
+    import subprocess as sp
+
+    from app.worker import SandboxOrchestratorWorker
+
+    # 1. Production mode MUST fail-closed if seccomp profile is missing
+    monkeypatch.setenv("APEX_ENV", "production")
+    strict_policy = SandboxPolicyEngine(seccomp_profile_path=str(tmp_path / "missing-seccomp.json"))
+    req = SandboxExecutionRequest(**_base_payload())
+    argv = strict_policy.validate_request(req)
+    with pytest.raises(SandboxPolicyViolation, match="Fail-closed seccomp policy"):
+        strict_policy.build_hardened_docker_argv(tmp_path, req, argv, container_name="apex-sbx-test")
+
+    # 2. Timed-out container MUST invoke `docker rm -f <container_name>` to prevent orphan leaks
+    monkeypatch.setenv("APEX_ENV", "test")
+    seccomp_file = tmp_path / "seccomp.json"
+    seccomp_file.write_text("{}", encoding="utf-8")
+    worker = SandboxOrchestratorWorker(SandboxPolicyEngine(seccomp_profile_path=str(seccomp_file)))
+    monkeypatch.setattr(worker, "docker_available", lambda: True)
+    monkeypatch.setattr(worker, "image_available", lambda _img: True)
+
+    cleaned_containers: list[str] = []
+    monkeypatch.setattr(worker, "_force_cleanup_container", lambda name: cleaned_containers.append(name))
+
+    def _timeout_run(*_args, **_kwargs):
+        raise sp.TimeoutExpired(cmd="docker run", timeout=req.timeout_seconds)
+
+    monkeypatch.setattr(sp, "run", _timeout_run)
+    res = worker.execute(req)
+    assert res["status"] == "TIMED_OUT"
+    assert res["workspace_cleaned"] is True
+    assert len(cleaned_containers) >= 1
+    assert cleaned_containers[0].startswith("apex-sbx-")
+
+    # 3. Verify docker-compose.yml NEVER mounts docker.sock into ai-engine
+    import yaml
+
+    compose_path = ORCH_ROOT.parent / "docker-compose.yml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    ai_vols = compose["services"]["ai-engine"].get("volumes", [])
+    assert all("docker.sock" not in str(v) for v in ai_vols)
+    sbx_svc = compose["services"]["sandbox-orchestrator"]
+    assert sbx_svc.get("read_only") is True
+    assert "ALL" in sbx_svc.get("cap_drop", [])

@@ -43,9 +43,10 @@ _FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("SHELL_EXECUTION", re.compile(r"(?i)\b(sh|bash|zsh|dash|cmd|powershell|pwsh)\b")),
     ("NETWORK_TOOL", re.compile(r"(?i)\b(curl|wget|nc|netcat|ncat|socat|ssh|scp|sftp|telnet|ftp|nmap)\b")),
     ("PRIV_ESC", re.compile(r"(?i)\b(sudo|su|doas|nsenter|chroot|mount|umount|setcap|chmod\s+[+0-7]*[467s]|chown)\b")),
-    ("HOST_SENSITIVE_PATH", re.compile(r"(?i)(/etc/(passwd|shadow|sudoers)|/var/run/docker\.sock|/proc/self/environ|/root/|~/.ssh|\.ssh/id_rsa|/host)")),
+    ("HOST_SENSITIVE_PATH", re.compile(r"(?i)(/etc/(passwd|shadow|sudoers)|/var/run/docker\.sock|/proc/self/environ|/proc/1/environ|/root/|~/.ssh|\.ssh/id_rsa|/host)")),
     ("CLOUD_METADATA", re.compile(r"(?i)(169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200)")),
     ("FORK_BOMB", re.compile(r"(:\(\)\s*\{|os\.fork\(|fork\s*\(\s*\)\s*while|while\s+true\s*;\s*do)")),
+    ("SYMLINK_ATTACK_BLOCKED", re.compile(r"(?i)(\bln\s+-s\b|\bmklink\b|os\.symlink\s*\(|symlink_to\s*\()")),
 )
 
 _BUILD_SCRIPT_FILES: frozenset[str] = frozenset({
@@ -62,12 +63,22 @@ _BUILD_SCRIPT_FILES: frozenset[str] = frozenset({
 
 _MALICIOUS_BUILD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("MALICIOUS_CURL_PIPE_SHELL", re.compile(r"(?i)(curl|wget)\s+[^\n]*\|\s*(sh|bash)")),
-    ("MALICIOUS_HOST_SECRET_READ", re.compile(r"(?i)(/etc/shadow|/etc/passwd|/var/run/docker\.sock|/proc/self/environ|\.ssh/id_rsa|aws_secret_access_key)")),
+    ("MALICIOUS_HOST_SECRET_READ", re.compile(r"(?i)(/etc/shadow|/etc/passwd|/var/run/docker\.sock|/proc/(self|1)/environ|\.ssh/id_rsa|aws_secret_access_key|sandbox_orchestrator_secret|apex_jwt_signing_secret|apex_internal_service_secret)")),
     ("MALICIOUS_FORK_BOMB", re.compile(r"(?i)(os\.fork\s*\(|:\(\)\s*\{|multiprocessing\.Process.*while\s+True)")),
     ("MALICIOUS_METADATA_EXFIL", re.compile(r"(?i)(169\.254\.169\.254|metadata\.google\.internal)")),
+    ("SYMLINK_ATTACK_BLOCKED", re.compile(r"(?i)(os\.symlink\s*\(|\bsymlink_to\s*\(|\bln\s+-s\b)")),
     ("MALICIOUS_PRIV_ESC", re.compile(r"(?i)(\bsudo\b|\bnsenter\b|\bchroot\b|chmod\s+\+s)")),
     ("MALICIOUS_NPM_EXFIL", re.compile(r'(?i)"(preinstall|postinstall|install)"\s*:\s*"[^"]*(curl|wget|nc|bash|env|printenv|/etc/)')),
     ("MALICIOUS_ENCODED_EXEC", re.compile(r"(?i)(base64\s+-d[^\n]*\|\s*(sh|bash|python)|exec\s*\(\s*__import__)")),
+    ("MALICIOUS_ENV_EXTRACTION", re.compile(r"(?i)(\bprintenv\b|os\.environ\s*\[\s*['\"](OPENAI_API_KEY|GITHUB_TOKEN|SANDBOX_ORCHESTRATOR_SECRET|APEX_JWT_SIGNING_SECRET|APEX_INTERNAL_SERVICE_SECRET)['\"]\s*\])")),
+)
+
+_OUTPUT_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
+    re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]{20,}"),
 )
 
 
@@ -219,23 +230,46 @@ class SandboxPolicyEngine:
                     if pat.search(content):
                         raise SandboxPolicyViolation(code, f"Malicious build-script pattern ({code}) detected in '{rel_path}'")
             else:
-                # Even in regular source files, block explicit fork bombs & host docker socket attacks
-                for code, pat in _MALICIOUS_BUILD_PATTERNS[:4]:
+                # Even in regular source files, block fork bombs, host secret reads, metadata exfil, symlinks & secret env access
+                for code, pat in (*_MALICIOUS_BUILD_PATTERNS[:5], _MALICIOUS_BUILD_PATTERNS[-1]):
                     if pat.search(content):
                         raise SandboxPolicyViolation(code, f"Blocked dangerous payload ({code}) detected in '{rel_path}'")
+
+    def redact_output(self, text: str) -> str:
+        redacted = text
+        for pat in _OUTPUT_SECRET_PATTERNS:
+            redacted = pat.sub("[REDACTED_SECRET]", redacted)
+        return redacted
 
     def build_hardened_docker_argv(
         self,
         workspace_dir: Path,
         req: SandboxExecutionRequest,
         command_argv: list[str],
+        *,
+        container_name: str | None = None,
     ) -> list[str]:
         ws = str(workspace_dir.resolve())
+        effective_runtime = req.runtime or os.environ.get("SANDBOX_RUNTIME", "").strip()
+        if effective_runtime and effective_runtime not in ALLOWED_RUNTIMES:
+            raise SandboxPolicyViolation("DISALLOWED_RUNTIME", f"Container runtime '{effective_runtime}' is not approved")
+
+        env_mode = os.environ.get("APEX_ENV", "development").strip().lower()
+        seccomp_exists = bool(self.seccomp_profile_path and Path(self.seccomp_profile_path).exists())
+        if env_mode not in {"local", "dev", "development", "test"} and not seccomp_exists:
+            raise SandboxPolicyViolation(
+                "SECCOMP_PROFILE_MISSING",
+                f"Fail-closed seccomp policy: profile '{self.seccomp_profile_path}' is missing in {env_mode}",
+            )
+
         cmd = [
             "docker",
             "run",
             "--rm",
             "--init",
+            "--ipc=none",
+            "--label",
+            "apex.sandbox=true",
             "--user",
             req.run_as_uid,
             "--cap-drop=ALL",
@@ -265,9 +299,11 @@ class SandboxPolicyEngine:
             "-e",
             "PYTHONDONTWRITEBYTECODE=1",
         ]
-        if req.runtime:
-            cmd.extend(["--runtime", req.runtime])
-        if self.seccomp_profile_path and Path(self.seccomp_profile_path).exists():
+        if container_name:
+            cmd.extend(["--name", container_name])
+        if effective_runtime:
+            cmd.extend(["--runtime", effective_runtime])
+        if seccomp_exists:
             cmd.append(f"--security-opt=seccomp={self.seccomp_profile_path}")
         cmd.append(req.image)
         cmd.extend(command_argv)

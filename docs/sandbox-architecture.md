@@ -45,8 +45,19 @@ Automated tests in [test_sandbox_security.py](../sandbox-orchestrator/tests/test
 | 6 | Path traversal (`../../etc/passwd`, `.git/hooks/pre-commit`) | `posixpath.normpath` + workspace prefix check + `.git/` block | `403 Blocked` |
 | 7 | Resource exhaustion (CPU/RAM/timeout/file-count/file-size bombs) | Hard numeric ceilings + 5 MB / 100-file workspace quota | `403 Blocked` |
 | 8 | Malicious build scripts (`setup.py`, `package.json`, `Makefile`, `conftest.py`) | Build-script static signature inspection prior to spawn | `403 Blocked` |
+| 9 | Symlink escape attacks (`os.symlink`, `symlink_to`, `ln -s`, staged workspace symlinks) | Static symlink blocker + `is_symlink()` & `Path.is_relative_to()` staging guard | `403 Blocked` |
+| 10 | Secret extraction & env leakage (`os.environ[...]`, `/proc/1/environ`, stdout tokens) | Env extraction policy + scrubbed Docker subprocess env + stdout secret redactor | `403 Blocked` / Redacted |
+| 11 | Orphan container leaks & missing seccomp profile in production | Named ephemeral containers + `docker rm -f` on timeout/finally + fail-closed seccomp in non-dev | Cleaned / Fail-closed |
 
-## 4. Residual Risks & Production Hardening Guidance
+## 4. Kernel Isolation Runtime Evaluation (Rootless Docker vs. gVisor vs. Kata Containers)
+
+| Runtime Tier | Isolation Boundary | Startup Overhead | Compatibility (Java/Python/Node) | Recommended Deployment |
+|---|---|---|---|---|
+| **Rootless Docker + `seccomp-sandbox.json`** | Linux user namespaces + custom default-deny seccomp + `cap-drop=ALL` | ~150 ms | High (all JVM/Python/Node suites) | Local dev & single-tenant staging |
+| **gVisor (`--runtime=runsc`)** *(Recommended SaaS Default)* | Userspace Go kernel intercepting syscalls (no direct host kernel exposure) | ~300–500 ms | High for Python/Node/Maven builds | Multi-tenant production worker pools (`SANDBOX_RUNTIME=runsc`) |
+| **Kata Containers / Firecracker (`--runtime=kata-runtime`)** | Hardware-virtualized microVM with dedicated guest kernel | ~700–1200 ms | Highest (full Linux kernel semantics) | High-assurance regulated enterprise workloads (`SANDBOX_RUNTIME=kata-runtime`) |
+
+## 5. Residual Risks & Production Hardening Guidance
 
 - **Kernel Isolation Tier**: Standard `runc` shares the host Linux kernel; in hostile multi-tenant SaaS production, run `sandbox-orchestrator` on dedicated worker nodes with **gVisor (`--runtime=runsc`)** or **Firecracker / Kata microVMs** and rootless Docker / containerd.
 - **Orchestrator Node Isolation**: Deploy `sandbox-orchestrator` on tainted Kubernetes worker nodes with zero access to Control Plane databases, Vault tokens, or cloud IAM instance metadata (enforce IMDSv2 hop limit = 1 + NetworkPolicy deny-all egress).
