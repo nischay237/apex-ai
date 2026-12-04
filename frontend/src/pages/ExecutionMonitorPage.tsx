@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { Ban, Play, Radio } from 'lucide-react';
 import { api, subscribeExecutionStream } from '@/api/client';
+import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Repository, WorkflowDef, WorkflowExecution } from '@/types/apex';
+import { canTriggerExecution } from '@/utils/rbac';
 import {
   Button,
   Card,
@@ -55,9 +58,15 @@ interface ExecutionDetailPayload {
   toolCalls?: Array<{ id: string; toolName: string; status: string; durationMs?: number }>;
 }
 
+const launchExecutionSchema = z.object({
+  userRequest: z.string().trim().min(10, 'Provide at least 10 characters describing the engineering task').max(4000),
+});
+
 export function ExecutionMonitorPage() {
   const qc = useQueryClient();
+  const { user } = useAuthStore();
   const { selectedProjectId, pushToast } = useUiStore();
+  const allowExecute = canTriggerExecution(user?.role);
 
   const workflows = useQuery({ queryKey: ['workflows'], queryFn: () => api.get<WorkflowDef[]>('/api/v1/workflows') });
   const repos = useQuery({ queryKey: ['repositories'], queryFn: () => api.get<Repository[]>('/api/v1/repositories') });
@@ -75,6 +84,7 @@ export function ExecutionMonitorPage() {
   const [launchOpen, setLaunchOpen] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState<WorkflowExecution | null>(null);
   const [prompt, setPrompt] = useState('Fix the authentication bug in this GitHub repository.');
+  const [promptError, setPromptError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = debounced.trim().toLowerCase();
@@ -226,9 +236,11 @@ export function ExecutionMonitorPage() {
         title="Executions"
         subtitle="Track live workflow state via authenticated SSE, inspect agent handoffs, tool calls, token budgets, and failure diagnostics."
         action={
-          <Button onClick={() => setLaunchOpen(true)} disabled={!workflows.data?.length}>
-            <Play className="w-3.5 h-3.5" /> New Execution
-          </Button>
+          allowExecute ? (
+            <Button onClick={() => setLaunchOpen(true)} disabled={!workflows.data?.length}>
+              <Play className="w-3.5 h-3.5" /> New Execution
+            </Button>
+          ) : undefined
         }
       />
 
@@ -352,7 +364,7 @@ export function ExecutionMonitorPage() {
               ))}
             </dl>
 
-            {(active.status === 'RUNNING' || active.status === 'AWAITING_APPROVAL') && (
+            {allowExecute && (active.status === 'RUNNING' || active.status === 'AWAITING_APPROVAL') && (
               <Button variant="danger" size="sm" className="w-full" onClick={() => setCancelConfirm(active)}>
                 <Ban className="w-3.5 h-3.5" /> Cancel Execution
               </Button>
@@ -363,7 +375,10 @@ export function ExecutionMonitorPage() {
 
       <Modal
         open={launchOpen}
-        onClose={() => setLaunchOpen(false)}
+        onClose={() => {
+          setLaunchOpen(false);
+          setPromptError(null);
+        }}
         title="Launch Autonomous Workflow"
         description="Starts an idempotent execution backed by durable checkpoints and hard token/USD ceilings."
         footer={
@@ -371,7 +386,19 @@ export function ExecutionMonitorPage() {
             <Button variant="secondary" size="sm" onClick={() => setLaunchOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => launchMutation.mutate()} disabled={!prompt.trim() || launchMutation.isPending}>
+            <Button
+              size="sm"
+              onClick={() => {
+                const parsed = launchExecutionSchema.safeParse({ userRequest: prompt });
+                if (!parsed.success) {
+                  setPromptError(parsed.error.issues[0]?.message || 'Invalid specification');
+                  return;
+                }
+                setPromptError(null);
+                launchMutation.mutate();
+              }}
+              disabled={launchMutation.isPending}
+            >
               <Play className="w-3.5 h-3.5" /> {launchMutation.isPending ? 'Starting...' : 'Start Execution'}
             </Button>
           </>
@@ -380,6 +407,7 @@ export function ExecutionMonitorPage() {
         <div className="space-y-3">
           <label className="block text-[12px] font-medium text-[var(--text-secondary)]">Engineering Specification</label>
           <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+          {promptError && <p className="text-[11px] text-[var(--semantic-error)]">{promptError}</p>}
         </div>
       </Modal>
 

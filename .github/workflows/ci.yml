@@ -101,6 +101,11 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      - name: Run Playwright Browser E2E Suite
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
 
   supply-chain-security:
     name: Supply Chain Security (Gitleaks + Semgrep + Trivy + OSV + CycloneDX SBOM)

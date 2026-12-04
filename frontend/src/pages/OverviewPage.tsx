@@ -120,29 +120,29 @@ export function OverviewPage() {
       <section aria-label="Key platform metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <MetricCard
           label="Active Executions"
-          value={m.runningExecutions}
-          sublabel={`${m.awaitingApprovalCount} waiting for approval · ${m.totalExecutions} total`}
-          tone={m.runningExecutions > 0 ? 'info' : 'neutral'}
+          value={m.runningExecutions ?? 0}
+          sublabel={`${m.awaitingApprovalCount ?? 0} waiting for approval · ${m.totalExecutions ?? 0} total`}
+          tone={(m.runningExecutions ?? 0) > 0 ? 'info' : 'neutral'}
           onClick={() => setActiveRoute('executions')}
         />
         <MetricCard
           label="Successful Runs"
-          value={m.succeededExecutions}
+          value={m.succeededExecutions ?? 0}
           sublabel={successRate}
           tone="success"
           onClick={() => setActiveRoute('executions')}
         />
         <MetricCard
           label="Failed Executions"
-          value={m.failedExecutions}
-          sublabel={`${m.blockingSecurityFindings} security · ${m.openIncidents} open incidents`}
-          tone={m.failedExecutions > 0 ? 'error' : 'neutral'}
+          value={m.failedExecutions ?? 0}
+          sublabel={`${m.blockingSecurityFindings ?? 0} security · ${m.openIncidents ?? 0} open incidents`}
+          tone={(m.failedExecutions ?? 0) > 0 ? 'error' : 'neutral'}
           onClick={() => setActiveRoute('executions')}
         />
         <MetricCard
           label="Total AI Cost"
           value={formatCurrency(m.totalSpentUsd, 4)}
-          sublabel={`${m.totalTokensUsed.toLocaleString()} tokens recorded`}
+          sublabel={`${(m.totalTokensUsed ?? 0).toLocaleString()} tokens recorded`}
           tone="accent"
           onClick={() => setActiveRoute('costs')}
         />

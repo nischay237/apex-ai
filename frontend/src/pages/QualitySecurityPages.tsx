@@ -534,7 +534,7 @@ export function EvidenceCenterPage() {
           <MetricCard
             key={k}
             label={k.replace(/_/g, ' ')}
-            value={pack.stateCounts[k] ?? 0}
+            value={pack.stateCounts?.[k] ?? 0}
             tone={k === 'PASSED' ? 'success' : k === 'FAILED' ? 'error' : k === 'NEEDS_REVIEW' ? 'warning' : 'neutral'}
           />
         ))}
@@ -543,10 +543,12 @@ export function EvidenceCenterPage() {
       <Card padding="none">
         <div className="px-4 py-3 border-b border-[var(--border-secondary)] flex items-center justify-between">
           <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Live Subsystem Verification Gates</h2>
-          <span className="text-[11px] font-mono text-[var(--text-muted)]">{new Date(pack.generatedAt).toLocaleTimeString()}</span>
+          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+            {pack.generatedAt ? new Date(pack.generatedAt).toLocaleTimeString() : '—'}
+          </span>
         </div>
         <div className="divide-y divide-[var(--border-secondary)]">
-          {pack.liveChecks.map((item) => (
+          {(pack.liveChecks || []).map((item) => (
             <div key={item.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">

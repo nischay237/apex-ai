@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { GitBranch, Plus, Trash2, Workflow } from 'lucide-react';
 import { api } from '@/api/client';
+import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Project, Repository, WorkflowDef, WorkflowExecution } from '@/types/apex';
 import {
@@ -20,10 +22,25 @@ import {
   Textarea,
 } from '@/components/ui';
 import { formatCurrency, formatRelativeTime, useDebouncedValue } from '@/utils/formatters';
+import { canDeleteResource, canManageProjects } from '@/utils/rbac';
+
+const createProjectSchema = z.object({
+  name: z.string().trim().min(2, 'Project name must be at least 2 characters').max(80, 'Max 80 characters'),
+  description: z.string().trim().max(400, 'Max 400 characters').optional(),
+  defaultBranch: z
+    .string()
+    .trim()
+    .min(1, 'Default branch is required')
+    .regex(/^[A-Za-z0-9._/-]+$/, 'Branch name contains invalid characters'),
+  monthlyBudgetUsd: z.coerce.number().min(1, 'Budget must be at least $1').max(100000, 'Budget cannot exceed $100,000'),
+});
 
 export function ProjectsPage() {
   const qc = useQueryClient();
+  const { user } = useAuthStore();
   const { setActiveRoute, setSelectedProjectId, pushToast } = useUiStore();
+  const allowCreate = canManageProjects(user?.role);
+  const allowDelete = canDeleteResource(user?.role);
 
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => api.get<Project[]>('/api/v1/projects') });
   const repos = useQuery({ queryKey: ['repositories'], queryFn: () => api.get<Repository[]>('/api/v1/repositories') });
@@ -40,26 +57,43 @@ export function ProjectsPage() {
   const [description, setDescription] = useState('');
   const [defaultBranch, setDefaultBranch] = useState('main');
   const [monthlyBudgetUsd, setMonthlyBudgetUsd] = useState('150');
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (validated: z.infer<typeof createProjectSchema>) =>
       api.post<Project>('/api/v1/projects', {
-        name: name.trim(),
-        description: description.trim() || undefined,
-        defaultBranch: defaultBranch.trim() || 'main',
-        monthlyBudgetUsd: Number(monthlyBudgetUsd) || 100,
+        name: validated.name,
+        description: validated.description || undefined,
+        defaultBranch: validated.defaultBranch,
+        monthlyBudgetUsd: validated.monthlyBudgetUsd,
       }),
     onSuccess: (created) => {
       void qc.invalidateQueries({ queryKey: ['projects'] });
       setCreateOpen(false);
       setName('');
       setDescription('');
+      setFormErrors({});
       pushToast({ tone: 'success', title: 'Project created', description: `${created.name} is ready for repository connections.` });
     },
     onError: (err) => {
       pushToast({ tone: 'error', title: 'Failed to create project', description: err instanceof Error ? err.message : String(err) });
     },
   });
+
+  const handleCreateSubmit = () => {
+    const parsed = createProjectSchema.safeParse({ name, description, defaultBranch, monthlyBudgetUsd });
+    if (!parsed.success) {
+      const errs: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] || 'form');
+        if (!errs[key]) errs[key] = issue.message;
+      }
+      setFormErrors(errs);
+      return;
+    }
+    setFormErrors({});
+    createMutation.mutate(parsed.data);
+  };
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/api/v1/projects/${id}`),
@@ -94,10 +128,12 @@ export function ProjectsPage() {
         title="Projects"
         subtitle="Manage engineering workspaces, repository bindings, budgets, and active workflow pipelines."
         action={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="w-3.5 h-3.5" />
-            Create Project
-          </Button>
+          allowCreate ? (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="w-3.5 h-3.5" />
+              Create Project
+            </Button>
+          ) : undefined
         }
       />
 
@@ -189,14 +225,16 @@ export function ProjectsPage() {
                     >
                       <Workflow className="w-3 h-3" /> Graph
                     </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Delete project ${proj.name}`}
-                      onClick={() => setDeleteTarget(proj)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-[var(--text-muted)] hover:text-[var(--semantic-error)]" />
-                    </Button>
+                    {allowDelete && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Delete project ${proj.name}`}
+                        onClick={() => setDeleteTarget(proj)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-[var(--text-muted)] hover:text-[var(--semantic-error)]" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -217,8 +255,8 @@ export function ProjectsPage() {
             </Button>
             <Button
               size="sm"
-              onClick={() => createMutation.mutate()}
-              disabled={!name.trim() || createMutation.isPending}
+              onClick={handleCreateSubmit}
+              disabled={createMutation.isPending}
             >
               {createMutation.isPending ? 'Creating...' : 'Create Project'}
             </Button>
@@ -231,6 +269,7 @@ export function ProjectsPage() {
               Project Name
             </label>
             <Input id="proj-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="payments-core-service" />
+            {formErrors.name && <p className="mt-1 text-[11px] text-[var(--semantic-error)]">{formErrors.name}</p>}
           </div>
           <div>
             <label htmlFor="proj-desc" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
@@ -250,6 +289,9 @@ export function ProjectsPage() {
                 Default Branch
               </label>
               <Input id="proj-branch" value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} />
+              {formErrors.defaultBranch && (
+                <p className="mt-1 text-[11px] text-[var(--semantic-error)]">{formErrors.defaultBranch}</p>
+              )}
             </div>
             <div>
               <label htmlFor="proj-budget" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
@@ -262,6 +304,9 @@ export function ProjectsPage() {
                 value={monthlyBudgetUsd}
                 onChange={(e) => setMonthlyBudgetUsd(e.target.value)}
               />
+              {formErrors.monthlyBudgetUsd && (
+                <p className="mt-1 text-[11px] text-[var(--semantic-error)]">{formErrors.monthlyBudgetUsd}</p>
+              )}
             </div>
           </div>
         </div>

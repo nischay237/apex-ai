@@ -69,12 +69,26 @@ export function subscribeExecutionStream(
   onEvent: (evt: ExecutionStreamEvent) => void,
   onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting' | 'closed') => void
 ): () => void {
-  const controller = new AbortController();
+  let controller = new AbortController();
   let stopped = false;
   let attempt = 0;
+  let lastEventId = '';
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleReconnect = () => {
+    if (stopped) return;
+    attempt += 1;
+    onStatusChange?.('reconnecting');
+    const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt - 1, 4));
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void connect();
+    }, delayMs);
+  };
 
   const connect = async () => {
     if (stopped) return;
+    controller = new AbortController();
     onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
     const { accessToken } = useAuthStore.getState();
     try {
@@ -82,6 +96,7 @@ export function subscribeExecutionStream(
         headers: {
           Accept: 'text/event-stream',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          ...(lastEventId ? { 'Last-Event-ID': lastEventId } : {}),
         },
         signal: controller.signal,
       });
@@ -102,7 +117,9 @@ export function subscribeExecutionStream(
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
         for (const line of lines) {
-          if (line.startsWith('event:')) {
+          if (line.startsWith('id:')) {
+            lastEventId = line.slice(3).trim();
+          } else if (line.startsWith('event:')) {
             currentEvent = line.slice(6).trim();
           } else if (line.startsWith('data:')) {
             const raw = line.slice(5).trim();
@@ -115,13 +132,13 @@ export function subscribeExecutionStream(
           }
         }
       }
+      // Server closed the SSE stream cleanly (e.g. proxy timeout or pod rollover): reconnect cleanly
+      if (!stopped) {
+        scheduleReconnect();
+      }
     } catch {
       if (!stopped) {
-        attempt += 1;
-        const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt, 4));
-        setTimeout(() => {
-          void connect();
-        }, delayMs);
+        scheduleReconnect();
       }
     }
   };
@@ -129,6 +146,10 @@ export function subscribeExecutionStream(
   void connect();
   return () => {
     stopped = true;
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     controller.abort();
     onStatusChange?.('closed');
   };
