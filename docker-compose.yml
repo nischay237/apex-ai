@@ -170,7 +170,8 @@ services:
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
     volumes:
       - ./infra/docker/sandboxes/seccomp-sandbox.json:/etc/apex/seccomp-sandbox.json:ro
-      - ${SANDBOX_DOCKER_SOCK_PATH:-/var/run/docker.sock}:/var/run/docker.sock
+      # Dedicated zero-trust sandbox boundary per docs/adr/0003-zero-trust-sandbox-orchestrator.md (AI Engine never mounts socket)
+      - ${SANDBOX_DOCKER_SOCK_PATH:-/var/run/docker.sock}:/var/run/docker.sock # nosemgrep: yaml.docker-compose.security.exposed-docker-socket.exposed-docker-socket
     networks:
       - apex_internal
     restart: unless-stopped

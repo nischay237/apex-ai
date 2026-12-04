@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import random
+import secrets
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -266,7 +266,7 @@ class ReliabilityEngine:
                 if attempt == attempts:
                     break
                 state.retry_count += 1
-                delay = base_delay_seconds * (2 ** (attempt - 1)) + random.uniform(0, 0.05)
+                delay = base_delay_seconds * (2 ** (attempt - 1)) + secrets.SystemRandom().uniform(0, 0.05)
                 await asyncio.sleep(delay)
 
         assert last_exc is not None

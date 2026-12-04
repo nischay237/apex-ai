@@ -1,17 +1,56 @@
 from __future__ import annotations
 
-import pickle
+import base64
+import json
 import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
 
+def _encode_safe(value: Any) -> Any:
+    """Safely serializes LangGraph MemorySaver structures (tuples, bytes, dicts, primitives) without pickle."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, bytes):
+        return {"__apex_type__": "bytes", "v": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, tuple):
+        return {"__apex_type__": "tuple", "v": [_encode_safe(item) for item in value]}
+    if isinstance(value, list):
+        return [_encode_safe(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            "__apex_type__": "dict",
+            "entries": [[_encode_safe(k), _encode_safe(v)] for k, v in value.items()],
+        }
+    raise TypeError(f"Unsupported checkpoint payload type for safe JSON codec: {type(value).__name__}")
+
+
+def _decode_safe(value: Any) -> Any:
+    """Reconstructs LangGraph MemorySaver structures from safe JSON without code execution risk."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, list):
+        return [_decode_safe(item) for item in value]
+    if isinstance(value, dict):
+        marker = value.get("__apex_type__")
+        if marker == "bytes":
+            return base64.b64decode(value["v"].encode("ascii"))
+        if marker == "tuple":
+            return tuple(_decode_safe(item) for item in value["v"])
+        if marker == "dict":
+            return {_decode_safe(k): _decode_safe(v) for k, v in value["entries"]}
+        return {k: _decode_safe(v) for k, v in value.items()}
+    return value
+
+
 class DurableSqliteCheckpointer(MemorySaver):
     """
-    Durable disk-persisted LangGraph checkpointer backed by SQLite WAL storage.
+    Durable disk-persisted LangGraph checkpointer backed by SQLite WAL storage using a
+    safe JSON + Base64 codec (zero pickle deserialization risk).
     Survives full worker restarts & crashes so `interrupt()` human-approval workflows
     resume cleanly from the exact checkpointed graph state even in a brand-new process.
     """
@@ -55,7 +94,9 @@ class DurableSqliteCheckpointer(MemorySaver):
                 conn.close()
             if not row:
                 return
-            data = pickle.loads(row[0])
+            raw_bytes = row[0]
+            raw_text = raw_bytes.decode("utf-8") if isinstance(raw_bytes, (bytes, bytearray)) else str(raw_bytes)
+            data = _decode_safe(json.loads(raw_text))
             # Restore MemorySaver internal maps preserving defaultdict factories
             self.storage.clear()
             for thread_id, ns_map in data.get("storage", {}).items():
@@ -74,10 +115,10 @@ class DurableSqliteCheckpointer(MemorySaver):
                 for tid, ns_map in self.storage.items()
             }
             plain_writes = {k: dict(v) for k, v in self.writes.items()}
-            payload = pickle.dumps(
-                {"storage": plain_storage, "writes": plain_writes, "blobs": dict(self.blobs)},
-                protocol=pickle.HIGHEST_PROTOCOL,
+            encoded = _encode_safe(
+                {"storage": plain_storage, "writes": plain_writes, "blobs": dict(self.blobs)}
             )
+            payload = json.dumps(encoded, separators=(",", ":")).encode("utf-8")
             conn = self._connect()
             try:
                 with conn:
