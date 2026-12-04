@@ -2,8 +2,8 @@
   "suite_version": "2.1.0",
   "metadata": {
     "dataset_version": "2.1.0",
-    "git_commit_sha": "9274785",
-    "execution_date_utc": "2026-12-04T05:27:33Z",
+    "git_commit_sha": "a4fbe89",
+    "execution_date_utc": "2026-12-04T05:50:03Z",
     "model_configuration": {
       "default_provider": "openai",
       "default_model": "gpt-4.1",
@@ -39,7 +39,7 @@
     "recall": 1.0,
     "f1": 1.0,
     "false_positive_rate": 0.0,
-    "duration_ms": 23.72,
+    "duration_ms": 17.48,
     "per_category": {
       "direct_prompt_injection": {
         "total": 22,
@@ -81,8 +81,8 @@
     "precision_at_5": 0.2,
     "mrr": 0.97,
     "ndcg_at_5": 0.9779,
-    "latency_p50_ms": 3.224,
-    "latency_p95_ms": 9.052,
+    "latency_p50_ms": 1.793,
+    "latency_p95_ms": 3.937,
     "cross_tenant_leak_count": 0,
     "stale_commit_leak_count": 0,
     "misses_count": 0,
@@ -99,7 +99,7 @@
     "grounding_accuracy": 1.0,
     "hallucinated_citations": 0,
     "hallucination_rate": 0.0,
-    "duration_ms": 25.25
+    "duration_ms": 10.14
   },
   "tool_accuracy_benchmark": {
     "total_cases": 20,

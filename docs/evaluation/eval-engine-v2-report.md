@@ -2,8 +2,8 @@
 
 - **Suite Version**: `2.1.0`
 - **Dataset Version**: `2.1.0`
-- **Git Commit SHA**: `9274785`
-- **Execution Date (UTC)**: `2026-12-04T05:27:33Z`
+- **Git Commit SHA**: `a4fbe89`
+- **Execution Date (UTC)**: `2026-12-04T05:50:03Z`
 - **Model Config**: `openai/gpt-4.1` (`deterministic-offline`)
 - **Total Cases**: `278` · **Regression Gate**: `PASSED`
 

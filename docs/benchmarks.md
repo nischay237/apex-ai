@@ -6,11 +6,11 @@ All metrics below are **real, actually executed results** generated directly fro
 
 | Suite | Command | Verified Result |
 |---|---|---|
-| Control Plane (Java 21 + Spring Boot 4) | `cd backend && mvn -B test` | **16 / 16 PASSED** (Argon2id Auth/RBAC, 11 negative cross-tenant checks, Outbox/DLQ, Resilience4j, Evidence Center) |
-| AI Execution Plane (Python 3.13 + LangGraph) | `cd ai-engine && pytest -v` | **36 / 36 PASSED** (Workflow crash-restart recovery, bounded retries, idempotent resume, line-level independent review, Eval Engine 2.0, AST Repo Graph) |
+| Control Plane (Java 21 + Spring Boot 4) | `cd backend && mvn -B test` | **19 / 19 PASSED** (Argon2id Auth/RBAC, 11 negative cross-tenant checks, Redis rate limiting + failover, Outbox/DLQ Micrometer metrics, Resilience4j, Evidence Center) |
+| AI Execution Plane (Python 3.13 + LangGraph) | `cd ai-engine && pytest -v` | **39 / 39 PASSED** (Workflow crash-restart recovery, bounded retries, idempotent resume, line-level independent review, Eval Engine 2.0, multi-language AST/symbol Repo Graph, Prometheus/JSON observability) |
 | Sandbox Orchestrator (11-Vector Escape Suite) | `cd sandbox-orchestrator && pytest tests/test_sandbox_security.py -v` | **13 / 13 PASSED** (HMAC Auth, symlink escape blocking, env isolation, orphan cleanup, fail-closed seccomp) |
-| Frontend Unit Tests & Production Build | `cd frontend && npm run typecheck && npm test && npm run build` | **5 / 5 Unit Tests PASSED**, 0 TypeScript errors, clean Vite production build |
-| PostgreSQL Testcontainers / Live Docker Runtime | `PostgresFlywayTestcontainersIT` / Live Docker Sandbox / `k6` CLI | **`NOT_EXECUTED` locally** without Docker Desktop / `k6`; configured for Linux CI runners |
+| Frontend Unit Tests, Build & Playwright E2E | `cd frontend && npm run typecheck && npm test && npm run build && npm run test:e2e` | **5 / 5 Unit Tests PASSED**, **3 / 3 Playwright Browser E2E PASSED** (1 live-API test skipped offline), 0 TypeScript errors, clean Vite production build |
+| PostgreSQL Testcontainers / Live Docker Runtime | `PostgresFlywayTestcontainersIT` / Live Docker Sandbox / `k6` CLI | **`NOT_EXECUTED` locally** without Docker Desktop / `k6`; `PostgresFlywayTestcontainersIT` enabled & automated on Linux CI runners |
 
 ## 2. AI Evaluation Engine 2.0 (`278` Total Cases — Gate: `PASSED`)
 
