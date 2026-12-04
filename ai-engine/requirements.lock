@@ -1,7 +1,6 @@
 ﻿annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
--e git+https://github.com/nischay237/apex-ai.git@5c73befb0e5b776f6634de449b134b008c7d87d1#egg=apex_ai_engine&subdirectory=ai-engine
 bandit==1.9.4
 certifi==2026.11.20
 charset-normalizer==3.5.3

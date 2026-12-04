@@ -1,0 +1,12 @@
+# Build & dependency outputs
+node_modules/
+.venv/
+**/target/
+**/dist/
+**/__pycache__/
+
+# Synthetic security/prompt-injection benchmark fixtures (scanned by unit tests, not prod code)
+ai-engine/app/evaluation/security_benchmark.py
+ai-engine/tests/
+sandbox-orchestrator/tests/
+backend/src/test/

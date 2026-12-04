@@ -1,0 +1,15 @@
+title = "APEX AI Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test fixtures, benchmark attack payloads, and example env templates"
+paths = [
+  '''\.env\.example$''',
+  '''ai-engine/tests/.*\.py$''',
+  '''ai-engine/app/evaluation/security_benchmark\.py$''',
+  '''sandbox-orchestrator/tests/.*\.py$''',
+  '''backend/src/test/.*\.java$''',
+  '''docs/.*\.md$''',
+]

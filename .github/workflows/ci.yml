@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      promote_sha:
+        description: "Immutable commit SHA to promote to production (must be signed in GHCR)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,7 +39,7 @@ jobs:
         run: mvn -B package -DskipTests
 
   ai-engine-verify:
-    name: AI Execution Plane (Python 3.13 + LangGraph + 230-Case Eval Regression Gate)
+    name: AI Execution Plane (Python 3.13 + LangGraph + Evaluation Regression Gate)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,13 +57,13 @@ jobs:
       - name: Run Pytest Suite
         working-directory: ai-engine
         run: pytest -v
-      - name: Enforce 230-Case Evaluation Regression Gate
+      - name: Enforce Evaluation Regression Gate
         working-directory: ai-engine
         run: |
           python -c "import json, sys; from app.evaluation.runner import run_full_evaluation_suite; r = run_full_evaluation_suite(); print(json.dumps(r, indent=2)); sys.exit(0 if r['passed_regression_gate'] else 1)"
 
   sandbox-orchestrator-verify:
-    name: Sandbox Orchestrator (8-Vector Container Escape & Policy Test Suite)
+    name: Sandbox Orchestrator (Container Escape & Policy Security Suite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,12 +75,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run 8-Vector Sandbox Security Tests
+      - name: Run Sandbox Security Tests
         working-directory: sandbox-orchestrator
         run: pytest tests/test_sandbox_security.py -v
 
   frontend-verify:
-    name: Enterprise Console (React 19 + TypeScript + Node tests + Vite)
+    name: Enterprise Console (React 19 + TypeScript + Unit Tests + Vite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,103 +107,263 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Secret Scanning (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: SAST Scan (Semgrep)
-        uses: returntocorp/semgrep-action@v1
-        continue-on-error: false
+
+      - uses: actions/setup-python@v5
         with:
-          config: p/owasp-top-ten
-      - name: Vulnerability & Misconfiguration Scan (Trivy FS)
-        uses: aquasecurity/trivy-action@0.28.0
+          python-version: "3.13"
+
+      - name: Secret Scanning (Gitleaks v8.30.1)
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+          /tmp/gitleaks git --config .gitleaks.toml --redact --exit-code 1 --verbose .
+
+      - name: SAST Scan (Semgrep OWASP Top 10)
+        run: |
+          python -m pip install --quiet "semgrep>=1.100.0"
+          semgrep scan --config p/owasp-top-ten --severity ERROR --error --metrics=off .
+
+      - name: Vulnerability & Misconfiguration Gate — CRITICAL Blocking (Trivy FS)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
-          severity: CRITICAL,HIGH
-          exit-code: "0"
-      - name: Dependency CVE Scan (OSV-Scanner)
-        uses: google/osv-scanner-action/osv-scanner-action@v1.9.1
-        continue-on-error: true
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Vulnerability Audit — HIGH Tracking Report (Trivy FS)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          scan-args: |-
-            --recursive
-            .
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          format: json
+          output: trivy-high-report.json
+          exit-code: "0"
+
+      - name: Dependency CVE Gate — CRITICAL/HIGH Blocking (OSV-Scanner v2.7.1)
+        run: |
+          curl -fsSL "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64" -o /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+          set +e
+          /tmp/osv-scanner scan source --format=json --output=osv-report.json \
+            -L backend/pom.xml \
+            -L ai-engine/requirements.lock \
+            -L sandbox-orchestrator/requirements.txt \
+            -L frontend/package-lock.json
+          OSV_RC=$?
+          set -e
+          if [ "$OSV_RC" -gt 1 ]; then
+            echo "OSV-Scanner failed with execution error code $OSV_RC"
+            exit "$OSV_RC"
+          fi
+          python3 infra/scripts/osv-gate.py osv-report.json
+
       - name: Generate CycloneDX SBOM (Syft)
-        uses: anchore/sbom-action@v0.17.8
+        uses: anchore/sbom-action@v0.24.4
         with:
           format: cyclonedx-json
           output-file: apex-ai-sbom.cdx.json
-      - name: Upload CycloneDX SBOM Artifact
+
+      - name: Upload Security & SBOM Artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: apex-ai-sbom
-          path: apex-ai-sbom.cdx.json
+          name: apex-ai-supply-chain-artifacts
+          path: |
+            apex-ai-sbom.cdx.json
+            trivy-high-report.json
+            osv-report.json
+          if-no-files-found: warn
 
   container-build-and-sign:
-    name: Multi-Stage Container Build & Keyless Cosign Attestation
+    name: Multi-Stage Container Build, GHCR Publish & Keyless Cosign Attestation
     needs: [backend-verify, ai-engine-verify, sandbox-orchestrator-verify, frontend-verify, supply-chain-security]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.sha_tag }}
+      image_owner: ${{ steps.meta.outputs.owner }}
+      backend_digest: ${{ steps.build_backend.outputs.digest }}
+      ai_engine_digest: ${{ steps.build_ai_engine.outputs.digest }}
+      sandbox_digest: ${{ steps.build_sandbox.outputs.digest }}
+      frontend_digest: ${{ steps.build_frontend.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Build Control Plane Image
+
+      - name: Compute Lowercase GHCR Owner & Immutable SHA Tag
+        id: meta
+        run: |
+          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-12)
+          SHOULD_PUSH="false"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            SHOULD_PUSH="true"
+          fi
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "push=${SHOULD_PUSH}" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to GitHub Container Registry (GHCR)
+        if: steps.meta.outputs.push == 'true'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Publish Control Plane Image
+        id: build_backend
         uses: docker/build-push-action@v6
         with:
           context: ./backend
-          push: false
-          tags: apex-control-plane:${{ github.sha }}
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-backend:${{ steps.meta.outputs.sha_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-backend:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Build AI Engine Image
+
+      - name: Build & Publish AI Engine Image
+        id: build_ai_engine
         uses: docker/build-push-action@v6
         with:
           context: ./ai-engine
-          push: false
-          tags: apex-ai-engine:${{ github.sha }}
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-engine:${{ steps.meta.outputs.sha_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-engine:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Build Sandbox Orchestrator Image
+
+      - name: Build & Publish Sandbox Orchestrator Image
+        id: build_sandbox
         uses: docker/build-push-action@v6
         with:
           context: ./sandbox-orchestrator
-          push: false
-          tags: apex-sandbox-orchestrator:${{ github.sha }}
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-sandbox-orchestrator:${{ steps.meta.outputs.sha_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-sandbox-orchestrator:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Build Frontend Image
+
+      - name: Build & Publish Frontend Image
+        id: build_frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
-          push: false
-          tags: apex-frontend:${{ github.sha }}
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-frontend:${{ steps.meta.outputs.sha_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/apex-ai-frontend:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Install Cosign (Release Tag Signing)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: sigstore/cosign-installer@v3.7.0
+
+      - name: Install Cosign (Keyless OIDC Signing & Verification)
+        if: steps.meta.outputs.push == 'true'
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign & Verify Published Container Digests with Cosign
+        if: steps.meta.outputs.push == 'true'
+        env:
+          OWNER: ${{ steps.meta.outputs.owner }}
+          BACKEND_DIGEST: ${{ steps.build_backend.outputs.digest }}
+          AI_ENGINE_DIGEST: ${{ steps.build_ai_engine.outputs.digest }}
+          SANDBOX_DIGEST: ${{ steps.build_sandbox.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.build_frontend.outputs.digest }}
+        run: |
+          for pair in \
+            "apex-ai-backend@${BACKEND_DIGEST}" \
+            "apex-ai-engine@${AI_ENGINE_DIGEST}" \
+            "apex-ai-sandbox-orchestrator@${SANDBOX_DIGEST}" \
+            "apex-ai-frontend@${FRONTEND_DIGEST}"; do
+            IMG="ghcr.io/${OWNER}/${pair}"
+            echo "==> Signing ${IMG}"
+            cosign sign --yes "${IMG}"
+            echo "==> Verifying ${IMG}"
+            cosign verify "${IMG}" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --certificate-identity-regexp "https://github.com/${GITHUB_REPOSITORY}/.*" >/dev/null
+          done
 
   deploy-staging:
-    name: Deploy to Staging (Environment Gate)
+    name: Deploy to Staging (Rollout + Smoke Checks + Auto-Rollback)
     needs: [container-build-and-sign]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - name: Staging Deployment Readiness Check
-        run: echo "Staging rollout requires configured KUBECONFIG / cluster target in GitHub Environment 'staging'."
+      - uses: actions/checkout@v4
+
+      - name: Deploy & Verify Staging Cluster
+        if: ${{ secrets.STAGING_KUBECONFIG != '' }}
+        env:
+          KUBECONFIG_B64: ${{ secrets.STAGING_KUBECONFIG }}
+          STAGING_SMOKE_URL: ${{ vars.STAGING_SMOKE_URL }}
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "$KUBECONFIG_B64" | base64 --decode > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          chmod +x infra/scripts/deploy-and-verify.sh
+          ./infra/scripts/deploy-and-verify.sh \
+            "apex-ai-staging" \
+            "${{ needs.container-build-and-sign.outputs.image_owner }}" \
+            "${{ needs.container-build-and-sign.outputs.image_tag }}" \
+            "${STAGING_SMOKE_URL}"
+
+      - name: Report Unconfigured Staging Target (No Fabricated Deploy)
+        if: ${{ secrets.STAGING_KUBECONFIG == '' }}
+        run: |
+          echo "::warning::Staging cluster deployment skipped: secret STAGING_KUBECONFIG is not configured in GitHub Environment 'staging'."
+          echo "### Staging Deployment Skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Built & signed immutable image tag: \`${{ needs.container-build-and-sign.outputs.image_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Action required: configure \`STAGING_KUBECONFIG\` (base64 kubeconfig) and optional \`STAGING_SMOKE_URL\` variable in GitHub Environment **staging**." >> "$GITHUB_STEP_SUMMARY"
 
   deploy-production:
-    name: Production Promotion (Mandatory Human Approval Environment)
-    needs: [deploy-staging]
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Production Promotion (Manual Approval + Cosign Verify + Rollback)
+    needs: [container-build-and-sign]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Manual Production Promotion Gate
-        run: echo "Production promotion approved by designated reviewer via GitHub Environment protection rules."
+      - uses: actions/checkout@v4
+
+      - name: Install Cosign for Pre-Deployment Signature Verification
+        if: ${{ secrets.PROD_KUBECONFIG != '' }}
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Verify Signed Artifacts & Roll Out to Production
+        if: ${{ secrets.PROD_KUBECONFIG != '' }}
+        env:
+          KUBECONFIG_B64: ${{ secrets.PROD_KUBECONFIG }}
+          PROD_SMOKE_URL: ${{ vars.PROD_SMOKE_URL }}
+          OWNER: ${{ needs.container-build-and-sign.outputs.image_owner }}
+          TAG: ${{ inputs.promote_sha || needs.container-build-and-sign.outputs.image_tag }}
+        run: |
+          for svc in apex-ai-backend apex-ai-engine; do
+            cosign verify "ghcr.io/${OWNER}/${svc}:${TAG}" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --certificate-identity-regexp "https://github.com/${GITHUB_REPOSITORY}/.*" >/dev/null
+          done
+          mkdir -p "$HOME/.kube"
+          echo "$KUBECONFIG_B64" | base64 --decode > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          chmod +x infra/scripts/deploy-and-verify.sh
+          ./infra/scripts/deploy-and-verify.sh "apex-ai" "${OWNER}" "${TAG}" "${PROD_SMOKE_URL}"
+
+      - name: Report Unconfigured Production Target (No Fabricated Deploy)
+        if: ${{ secrets.PROD_KUBECONFIG == '' }}
+        run: |
+          echo "::warning::Production rollout skipped: secret PROD_KUBECONFIG is not configured in GitHub Environment 'production'."
+          echo "### Production Rollout Skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Action required: configure \`PROD_KUBECONFIG\` and required reviewers in GitHub Environment **production**." >> "$GITHUB_STEP_SUMMARY"

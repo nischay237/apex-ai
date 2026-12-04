@@ -1,0 +1,9 @@
+# APEX AI Trivy Vulnerability Exception Policy
+# ---------------------------------------------------------------------------
+# Policy:
+#   1. CRITICAL vulnerabilities with available fixes MUST NEVER be ignored;
+#      CI fails immediately with exit-code=1.
+#   2. HIGH vulnerabilities are audited in every CI run (uploaded artifact).
+#      Temporary exceptions require: CVE ID, owning engineer, justification,
+#      and an explicit expiry date <= 30 days.
+# ---------------------------------------------------------------------------

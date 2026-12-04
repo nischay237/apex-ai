@@ -170,7 +170,7 @@ services:
       dockerfile: Dockerfile
     container_name: apex-frontend
     ports:
-      - "${APEX_FRONTEND_PORT:-5173}:80"
+      - "${APEX_FRONTEND_PORT:-5173}:8080"
     depends_on:
       - backend
     networks:
