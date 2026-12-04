@@ -1,0 +1,76 @@
+# APEX AI Progressive Canary Rollout & PodDisruptionBudget Manifests
+# Pair with infra/scripts/deploy-and-verify.sh for automated readiness gating and rollback.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: apex-backend-pdb
+  namespace: apex-ai
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: apex-backend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: apex-ai-engine-pdb
+  namespace: apex-ai
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: apex-ai-engine
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apex-backend-canary
+  namespace: apex-ai
+  labels:
+    app: apex-backend
+    track: canary
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apex-backend
+      track: canary
+  template:
+    metadata:
+      labels:
+        app: apex-backend
+        track: canary
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: backend
+          # Pin to immutable Cosign-verified sha-<commit> tag during canary rollout
+          image: ghcr.io/nischay237/apex-ai-backend:main
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: apex-backend-secrets
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "768Mi"
+            limits:
+              cpu: "2000m"
+              memory: "1536Mi"

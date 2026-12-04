@@ -13,7 +13,22 @@ groups:
           service: apex-control-plane
         annotations:
           summary: "Control Plane 5xx error rate exceeds 1% SLO budget"
-          description: "5xx error rate has exceeded 1% over 5 minutes; investigate logs by correlationId and correlate recent deployments."
+          description: "5xx error rate has exceeded 1% over 5 minutes; correlate logs by X-Trace-Id and recent deployments."
+          runbook: "docs/runbooks/incident-response.md"
+
+      - alert: ApexControlPlaneErrorBudgetFastBurn
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="apex-control-plane",status=~"5.."}[1h]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{application="apex-control-plane"}[1h])), 1) > 0.0144
+        for: 5m
+        labels:
+          severity: critical
+          service: apex-control-plane
+        annotations:
+          summary: "Control Plane 99.9% availability error budget burning >14.4x"
+          description: "At current error rate, 30-day error budget will exhaust in <2 days; freeze releases and initiate rollback review."
+          runbook: "docs/slo-and-observability.md"
 
       - alert: ApexControlPlaneHighP95Latency
         expr: |
@@ -25,6 +40,7 @@ groups:
         annotations:
           summary: "Control Plane API p95 latency > 500ms"
           description: "p95 latency crossed 500ms SLO threshold; check PostgreSQL HikariCP pool and slow queries."
+          runbook: "docs/runbooks/incident-response.md"
 
       - alert: ApexHikariPoolExhaustion
         expr: hikaricp_connections_pending{application="apex-control-plane"} > 5
@@ -34,7 +50,30 @@ groups:
           service: apex-control-plane
         annotations:
           summary: "PostgreSQL HikariCP connection pool saturated"
-          description: "More than 5 threads waiting for PostgreSQL connections; follow HikariCP runbook."
+          description: "More than 5 threads waiting for PostgreSQL connections; inspect active locks and connection leaks."
+          runbook: "docs/runbooks/incident-response.md"
+
+      - alert: ApexOutboxBacklogHigh
+        expr: apex_outbox_pending_backlog > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: apex-control-plane
+        annotations:
+          summary: "Transactional outbox backlog exceeds 50 pending events"
+          description: "Kafka relay is lagging behind outbox writes; inspect broker health and OutboxRelayService logs."
+          runbook: "docs/event-driven-architecture.md"
+
+      - alert: ApexDeadLetterQueueNonEmpty
+        expr: apex_outbox_dlq_backlog > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: apex-control-plane
+        annotations:
+          summary: "Un-replayed Dead-Letter Queue (DLQ) events detected"
+          description: "One or more outbox events failed after MAX_RETRIES and moved to dead_letter_events; triage and replay via API."
+          runbook: "docs/FAILURE_RECOVERY.md"
 
       - alert: ApexAiEngineWorkflowErrorSpike
         expr: increase(apex_ai_workflow_starts_total[15m]) > 0 and up{job="apex-ai-engine"} == 0
@@ -45,3 +84,27 @@ groups:
         annotations:
           summary: "AI Execution Plane unreachable while workflows active"
           description: "Check Resilience4j circuit breaker state and AI Engine container health."
+          runbook: "docs/runbooks/incident-response.md"
+
+      - alert: ApexAgentStageLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum(rate(apex_agent_stage_duration_seconds_bucket[10m])) by (le, stage)) > 30
+        for: 5m
+        labels:
+          severity: warning
+          service: apex-ai-engine
+        annotations:
+          summary: "AI Agent stage p95 latency exceeded 30s"
+          description: "Stage {{ $labels.stage }} is exceeding p95 latency target; inspect LLM provider latency and tool retries."
+          runbook: "docs/slo-and-observability.md"
+
+      - alert: ApexAiCostSpikeWarning
+        expr: sum(increase(apex_agent_cost_usd_total[1h])) > 25
+        for: 5m
+        labels:
+          severity: warning
+          service: apex-ai-engine
+        annotations:
+          summary: "Hourly AI LLM inference spend exceeded $25 threshold"
+          description: "Verify complexity routing tier distribution and per-organization monthly budget caps."
+          runbook: "docs/slo-and-observability.md"

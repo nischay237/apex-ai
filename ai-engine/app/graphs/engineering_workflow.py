@@ -38,7 +38,12 @@ from app.core.schemas import (
 from app.graphs.checkpointer import DurableSqliteCheckpointer
 from app.intelligence.repo_graph import RepositoryGraphAnalyzer
 from app.mcp.gateway import ApexMcpGateway, McpToolSpec
-from app.observability.telemetry import build_langgraph_callbacks
+from app.observability.telemetry import (
+    build_langgraph_callbacks,
+    observe_stage_latency,
+    record_llm_metrics,
+    record_workflow_terminal,
+)
 from app.rag.engine import HybridRagEngine
 from app.reliability.engine import ExecutionBudget, ReliabilityEngine
 from app.sandbox.runner import DockerSandboxRunner
@@ -793,6 +798,7 @@ class ApexEngineeringWorkflowRunner:
 
         await self._emit_task(state["execution_id"], "HEALTH_MONITORING", "Health Monitoring & SRE Check", incident.model_dump(), t0)
         await self._emit_stage(state["execution_id"], "COMPLETED", "SUCCEEDED")
+        record_workflow_terminal("SUCCEEDED")
         return {
             "current_stage": "COMPLETED",
             "incident_report": incident.model_dump(),
@@ -806,6 +812,7 @@ class ApexEngineeringWorkflowRunner:
             f"at stage {state.get('current_stage', 'UNKNOWN')}."
         )
         await self._emit_stage(state["execution_id"], "FAILED", "FAILED")
+        record_workflow_terminal("FAILED")
         return {
             "current_stage": "FAILED",
             "final_status": "FAILED",
@@ -818,6 +825,7 @@ class ApexEngineeringWorkflowRunner:
         comment = dec.get("comment") or "Human approval rejected."
         reason = f"Rejected by {decided_by}: {comment}"
         await self._emit_stage(state["execution_id"], "REJECTED", "REJECTED")
+        record_workflow_terminal("REJECTED")
         return {
             "current_stage": "REJECTED",
             "final_status": "REJECTED",
@@ -838,6 +846,8 @@ class ApexEngineeringWorkflowRunner:
     async def _emit_task(
         self, execution_id: str, stage: str, title: str, payload: dict[str, Any], t0: float, attempt: int = 1
     ) -> None:
+        elapsed_s = max(0.0, time.perf_counter() - t0)
+        observe_stage_latency(stage, "SUCCEEDED", elapsed_s)
         await self.event_client.emit({
             "execution_id": execution_id,
             "event_type": "TASK_RECORD",
@@ -847,7 +857,7 @@ class ApexEngineeringWorkflowRunner:
             "attempt_number": attempt,
             "idempotency_key": f"{stage}-a{attempt}",
             "output_payload": payload,
-            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "latency_ms": int(elapsed_s * 1000),
         })
 
     async def _emit_message(
@@ -864,6 +874,13 @@ class ApexEngineeringWorkflowRunner:
         })
 
     async def _emit_token_usage(self, execution_id: str, agent_code: str, llm_meta: Any) -> None:
+        record_llm_metrics(
+            agent_code=agent_code,
+            provider=llm_meta.model_provider,
+            model=llm_meta.model_name,
+            total_tokens=int(llm_meta.total_tokens),
+            cost_usd=float(llm_meta.cost_usd),
+        )
         await self.event_client.emit({
             "execution_id": execution_id,
             "event_type": "TOKEN_USAGE",
