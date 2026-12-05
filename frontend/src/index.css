@@ -86,6 +86,53 @@ body {
   display: none;
 }
 
+@keyframes apex-curtain-reveal {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 50% 0 50%);
+    letter-spacing: 0.42em;
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0% 0 0%);
+    letter-spacing: 0.22em;
+  }
+}
+
+@keyframes apex-rule-draw {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes apex-sub-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-apex-curtain {
+  animation: apex-curtain-reveal 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-apex-rule {
+  animation: apex-rule-draw 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both;
+}
+
+.animate-apex-sub {
+  animation: apex-sub-fade 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.95s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

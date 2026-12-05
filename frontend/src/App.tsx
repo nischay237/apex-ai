@@ -6,6 +6,7 @@ import { useUiStore, type NavRouteId } from '@/stores/uiStore';
 import { api } from '@/api/client';
 import type { ApprovalRecord, IncidentRecord, Project, WorkflowExecution } from '@/types/apex';
 import { AuthScreen } from '@/pages/AuthScreen';
+import { ApexIntroOverlay } from '@/components/ApexIntroOverlay';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { SearchCommand, TopNavigation } from '@/components/layout/TopNavigation';
@@ -208,6 +209,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <ApexIntroOverlay />
       <BrowserRouter>
         {accessToken ? <DashboardShell /> : <AuthScreen />}
       </BrowserRouter>
